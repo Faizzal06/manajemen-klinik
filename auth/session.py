@@ -1,6 +1,7 @@
 import streamlit as st
 
 from config import SESSION_KEY
+from exceptions import AccountNotFoundError
 from models import Account
 from .service import AuthService
 
@@ -16,9 +17,18 @@ def get_current_account(auth_service: AuthService) -> Account | None:
     if account_id is None:
         return None
 
-    # TODO (Anggota 1): Muat akun dari database, tangani akun nonaktif,
-    # dan bersihkan session jika akun tidak ditemukan.
-    return auth_service.get_account(account_id)
+    try:
+        account = auth_service.get_account(account_id)
+    except AccountNotFoundError:
+        logout()
+        return None
+
+    # Akun yang dinonaktifkan admin harus langsung kehilangan sesi.
+    if not account.is_active:
+        logout()
+        return None
+
+    return account
 
 
 def is_authenticated() -> bool:

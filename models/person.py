@@ -1,15 +1,21 @@
+import re
 from abc import ABC, abstractmethod
+
+# Nomor telepon hanya menerima format lokal (08...) atau internasional (+62...).
+# Nomor nasional terdiri dari 10-13 digit; spasi dan tanda hubung diperbolehkan
+# saat input dan akan dinormalisasi.
+_POLA_NO_TELEPON = re.compile(r"^(?:08\d{8,11}|\+628\d{8,11})$")
 
 
 class Person(ABC):
     """Class induk (abstract) yang menyimpan informasi umum seseorang."""
 
     def __init__(self, person_id: int | None, nama: str, alamat: str, no_telepon: str):
-        # Encapsulation: atribut private
-        self.__id = person_id
-        self.__nama = nama
-        self.__alamat = alamat
-        self.__no_telepon = no_telepon
+        # Encapsulation: atribut private dan diisi lewat setter agar tervalidasi.
+        self.id = person_id
+        self.nama = nama
+        self.alamat = alamat
+        self.no_telepon = no_telepon
 
     # --- Properties (Getter & Setter) ---
     @property
@@ -26,8 +32,9 @@ class Person(ABC):
 
     @nama.setter
     def nama(self, value: str) -> None:
-        # TODO (Anggota 1): Tambahkan validasi nama tidak boleh kosong
-        self.__nama = value
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("Nama tidak boleh kosong.")
+        self.__nama = value.strip()
 
     @property
     def alamat(self) -> str:
@@ -35,7 +42,12 @@ class Person(ABC):
 
     @alamat.setter
     def alamat(self, value: str) -> None:
-        self.__alamat = value
+        if value is None:
+            self.__alamat = ""
+            return
+        if not isinstance(value, str):
+            raise ValueError("Alamat harus berupa teks.")
+        self.__alamat = value.strip()
 
     @property
     def no_telepon(self) -> str:
@@ -43,8 +55,26 @@ class Person(ABC):
 
     @no_telepon.setter
     def no_telepon(self, value: str) -> None:
-        # TODO (Anggota 1): Tambahkan validasi format nomor telepon
-        self.__no_telepon = value
+        if value is None:
+            self.__no_telepon = ""
+            return
+        if not isinstance(value, str):
+            raise ValueError("Nomor telepon harus berupa teks.")
+
+        # Normalisasi: buang spasi dan tanda hubung sebelum divalidasi.
+        telepon = re.sub(r"[\s-]", "", value.strip())
+        if not telepon:
+            # Nomor telepon bersifat opsional.
+            self.__no_telepon = ""
+            return
+
+        if _POLA_NO_TELEPON.fullmatch(telepon) is None:
+            raise ValueError(
+                "Nomor telepon harus berformat 08xxxxxxxxxx atau "
+                "+62xxxxxxxxxx."
+            )
+
+        self.__no_telepon = telepon
 
     # --- Polymorphism Methods ---
     @abstractmethod

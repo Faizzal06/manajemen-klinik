@@ -1,6 +1,11 @@
 import sqlite3
 
-from models import Account
+from models import (
+    Account,
+    AdminAccount,
+    DoctorAccount,
+    PatientAccount,
+)
 from exceptions import (
     AccountNotFoundError,
     DoctorNotFoundError,
@@ -9,6 +14,21 @@ from exceptions import (
     UsernameAlreadyExistsError,
 )
 from .connection import get_connection
+
+# Query dasar akun beserta nama tampilan dari data pasien/dokter.
+_QUERY_AKUN = """
+    SELECT
+        u.id,
+        u.username,
+        u.role,
+        u.patient_id,
+        u.doctor_id,
+        u.is_active,
+        COALESCE(p.nama, d.nama) AS nama
+    FROM users u
+    LEFT JOIN patients p ON p.id = u.patient_id
+    LEFT JOIN doctors d ON d.id = u.doctor_id
+"""
 
 
 class AccountRepository:
@@ -24,8 +44,33 @@ class AccountRepository:
     # CREATE
     # ==========================================
     def create_admin(self, username: str, password_hash: str) -> int:
-        # TODO (Anggota 1): Insert akun admin; raise UsernameAlreadyExistsError jika username duplikat
-        pass
+        """Membuat akun admin dan mengembalikan ID akun."""
+        username = (username or "").strip()
+        if not username:
+            raise InvalidAccountDataError("Username admin tidak boleh kosong.")
+
+        conn = self._connect()
+        try:
+            cursor = conn.execute(
+                """
+                INSERT INTO users (username, password_hash, role)
+                VALUES (?, ?, 'admin')
+                """,
+                (username, password_hash),
+            )
+            conn.commit()
+            return int(cursor.lastrowid)
+        except sqlite3.IntegrityError as exc:
+            pesan = str(exc).lower()
+            if "users.username" in pesan:
+                raise UsernameAlreadyExistsError(
+                    f"Username '{username}' sudah digunakan."
+                ) from exc
+            raise InvalidAccountDataError(
+                "Data akun admin tidak valid."
+            ) from exc
+        finally:
+            conn.close()
 
     def create_patient_account(
         self,
@@ -107,32 +152,152 @@ class AccountRepository:
     # READ
     # ==========================================
     def get_by_username(self, username: str) -> Account | None:
-        # TODO (Anggota 1): Ambil akun berdasarkan username (case-insensitive) beserta nama pasien/dokter
-        pass
+        """Mengambil akun berdasarkan username (case-insensitive)."""
+        if not isinstance(username, str) or not username.strip():
+            return None
+
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                _QUERY_AKUN + " WHERE u.username = ?",
+                (username.strip(),),
+            ).fetchone()
+            return self._row_to_account(row) if row is not None else None
+        finally:
+            conn.close()
 
     def get_by_id(self, account_id: int) -> Account:
-        # TODO (Anggota 1): Ambil akun berdasarkan ID; raise AccountNotFoundError jika tidak ada
-        pass
+        """Mengambil akun berdasarkan ID; raise AccountNotFoundError jika tidak ada."""
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                _QUERY_AKUN + " WHERE u.id = ?",
+                (account_id,),
+            ).fetchone()
+            if row is None:
+                raise AccountNotFoundError(
+                    f"Akun dengan ID {account_id} tidak ditemukan."
+                )
+            return self._row_to_account(row)
+        finally:
+            conn.close()
 
     def list_accounts(self) -> list[Account]:
-        # TODO (Anggota 1): Ambil semua akun untuk halaman Manajemen Akun
-        pass
+        """Mengambil semua akun untuk halaman Manajemen Akun."""
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                _QUERY_AKUN
+                + " ORDER BY u.role, u.username COLLATE NOCASE"
+            ).fetchall()
+            return [self._row_to_account(row) for row in rows]
+        finally:
+            conn.close()
 
     def count_admins(self) -> int:
-        # TODO (Anggota 1): Hitung akun admin aktif untuk mencegah admin terakhir dinonaktifkan
-        pass
+        """Hitung akun admin aktif untuk mencegah admin terakhir dinonaktifkan."""
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) AS jumlah FROM users
+                WHERE role = 'admin' AND is_active = 1
+                """
+            ).fetchone()
+            return int(row["jumlah"])
+        finally:
+            conn.close()
+
+    def get_password_hash(self, account_id: int) -> str:
+        """Mengambil password_hash akun untuk keperluan verifikasi login."""
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                "SELECT password_hash FROM users WHERE id = ?",
+                (account_id,),
+            ).fetchone()
+            if row is None:
+                raise AccountNotFoundError(
+                    f"Akun dengan ID {account_id} tidak ditemukan."
+                )
+            return row["password_hash"]
+        finally:
+            conn.close()
 
     # ==========================================
     # UPDATE / DELETE
     # ==========================================
     def update_password(self, account_id: int, password_hash: str) -> None:
-        # TODO (Anggota 1): Simpan password_hash baru
-        pass
+        """Menyimpan password_hash baru."""
+        conn = self._connect()
+        try:
+            cursor = conn.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (password_hash, account_id),
+            )
+            conn.commit()
+            if cursor.rowcount == 0:
+                raise AccountNotFoundError(
+                    f"Akun dengan ID {account_id} tidak ditemukan."
+                )
+        finally:
+            conn.close()
 
     def set_active(self, account_id: int, is_active: bool) -> None:
-        # TODO (Anggota 1): Aktifkan/nonaktifkan akun
-        pass
+        """Mengaktifkan atau menonaktifkan akun."""
+        conn = self._connect()
+        try:
+            cursor = conn.execute(
+                "UPDATE users SET is_active = ? WHERE id = ?",
+                (1 if is_active else 0, account_id),
+            )
+            conn.commit()
+            if cursor.rowcount == 0:
+                raise AccountNotFoundError(
+                    f"Akun dengan ID {account_id} tidak ditemukan."
+                )
+        finally:
+            conn.close()
 
     def _row_to_account(self, row) -> Account:
-        # TODO (Anggota 1): Mapping sqlite3.Row ke AdminAccount / DoctorAccount / PatientAccount
-        pass
+        """Mapping sqlite3.Row ke AdminAccount / DoctorAccount / PatientAccount."""
+        role = row["role"]
+        nama = row["nama"] or row["username"]
+
+        if role == "admin":
+            return AdminAccount(
+                account_id=row["id"],
+                username=row["username"],
+                nama=nama,
+                is_active=bool(row["is_active"]),
+            )
+
+        if role == "dokter":
+            if row["doctor_id"] is None:
+                raise InvalidAccountDataError(
+                    "Akun dokter tidak terhubung ke data dokter."
+                )
+            return DoctorAccount(
+                account_id=row["id"],
+                username=row["username"],
+                nama=nama,
+                doctor_id=row["doctor_id"],
+                is_active=bool(row["is_active"]),
+            )
+
+        if role == "pasien":
+            if row["patient_id"] is None:
+                raise InvalidAccountDataError(
+                    "Akun pasien tidak terhubung ke data pasien."
+                )
+            return PatientAccount(
+                account_id=row["id"],
+                username=row["username"],
+                nama=nama,
+                patient_id=row["patient_id"],
+                is_active=bool(row["is_active"]),
+            )
+
+        raise InvalidAccountDataError(
+            f"Role akun '{role}' tidak dikenali."
+        )

@@ -1,8 +1,14 @@
 from config import DEFAULT_ADMIN_PASSWORD, DEFAULT_ADMIN_USERNAME
 from database import AccountRepository, ClinicRepository, get_connection
+from exceptions import AuthenticationError, UnauthorizedActionError
 from models import Account, Patient, PatientAccount
 
-from .security import hash_password, validate_password, validate_username
+from .security import (
+    hash_password,
+    validate_password,
+    validate_username,
+    verify_password,
+)
 
 
 class AuthService:
@@ -17,14 +23,36 @@ class AuthService:
         self._clinic_repo = clinic_repo
 
     def ensure_default_admin(self) -> bool:
-        # TODO (Anggota 1): Buat admin default hanya jika belum ada akun admin.
-        # Gunakan DEFAULT_ADMIN_USERNAME dan DEFAULT_ADMIN_PASSWORD dari config.py.
-        pass
+        """Membuat akun admin default jika belum ada satu pun admin aktif."""
+        if self._account_repo.count_admins() > 0:
+            return False
+
+        self._account_repo.create_admin(
+            DEFAULT_ADMIN_USERNAME,
+            hash_password(DEFAULT_ADMIN_PASSWORD),
+        )
+        return True
 
     def login(self, username: str, password: str) -> Account:
-        # TODO (Anggota 1): Cari akun, verifikasi password, cek is_active.
-        # Raise AuthenticationError dengan pesan generik jika gagal.
-        pass
+        """Memverifikasi kredensial dan mengembalikan akun yang login."""
+        username = username.strip() if isinstance(username, str) else ""
+        if not username or not isinstance(password, str) or not password:
+            raise AuthenticationError("Username atau password salah.")
+
+        account = self._account_repo.get_by_username(username)
+        if account is None:
+            raise AuthenticationError("Username atau password salah.")
+
+        stored_hash = self._account_repo.get_password_hash(account.id)
+        if not verify_password(password, stored_hash):
+            raise AuthenticationError("Username atau password salah.")
+
+        if not account.is_active:
+            raise AuthenticationError(
+                "Akun tidak aktif. Silakan hubungi admin."
+            )
+
+        return account
 
     def register_patient(
         self,
@@ -41,7 +69,7 @@ class AuthService:
         ``no_rm`` dibuat otomatis. Jika pembuatan akun gagal, data pasien
         ikut dibatalkan sehingga tidak ada pasien tanpa akun.
         """
-        username = username.strip()
+        username = username.strip() if isinstance(username, str) else ""
         validate_username(username)
         validate_password(password)
 
@@ -95,7 +123,7 @@ class AuthService:
         """
         self._clinic_repo.get_doctor_by_id(doctor_id)
 
-        username = username.strip()
+        username = username.strip() if isinstance(username, str) else ""
         validate_username(username)
         validate_password(password)
 
@@ -107,17 +135,42 @@ class AuthService:
     def change_password(
         self, account_id: int, old_password: str, new_password: str
     ) -> None:
-        # TODO (Anggota 1): Verifikasi password lama sebelum menyimpan password baru.
-        pass
+        """Mengganti password sendiri setelah memverifikasi password lama."""
+        self._account_repo.get_by_id(account_id)
+        stored_hash = self._account_repo.get_password_hash(account_id)
+
+        if not verify_password(old_password, stored_hash):
+            raise AuthenticationError("Password lama tidak sesuai.")
+
+        validate_password(new_password)
+        self._account_repo.update_password(
+            account_id, hash_password(new_password)
+        )
 
     def reset_password(self, account_id: int, new_password: str) -> None:
-        # TODO (Anggota 1): Reset password oleh admin.
-        pass
+        """Reset password oleh admin tanpa meminta password lama."""
+        self._account_repo.get_by_id(account_id)
+        validate_password(new_password)
+        self._account_repo.update_password(
+            account_id, hash_password(new_password)
+        )
 
     def set_account_active(self, account_id: int, is_active: bool) -> None:
-        # TODO (Anggota 1): Aktifkan/nonaktifkan akun; cegah menonaktifkan admin terakhir.
-        pass
+        """Aktifkan/nonaktifkan akun; cegah menonaktifkan admin terakhir."""
+        account = self._account_repo.get_by_id(account_id)
+        is_active = bool(is_active)
+
+        if (
+            not is_active
+            and account.get_role() == "admin"
+            and self._account_repo.count_admins() <= 1
+        ):
+            raise UnauthorizedActionError(
+                "Akun admin aktif terakhir tidak boleh dinonaktifkan."
+            )
+
+        self._account_repo.set_active(account_id, is_active)
 
     def get_account(self, account_id: int) -> Account:
-        # TODO (Anggota 1): Delegasikan ke AccountRepository.get_by_id.
-        pass
+        """Mengambil akun berdasarkan ID."""
+        return self._account_repo.get_by_id(account_id)

@@ -548,13 +548,33 @@ class ClinicRepository:
     # STATISTIK DASHBOARD (Anggota 1)
     # ==========================================
     def count_patients(self) -> int:
-        # TODO (Anggota 1): Hitung total pasien untuk dashboard admin
-        pass
+        """Hitung total pasien untuk dashboard admin."""
+        conn = self._connect()
+        try:
+            row = conn.execute("SELECT COUNT(*) FROM patients").fetchone()
+            return int(row[0])
+        finally:
+            conn.close()
 
     def count_doctors(self) -> int:
-        # TODO (Anggota 1): Hitung total dokter untuk dashboard admin
-        pass
+        """Hitung total dokter untuk dashboard admin."""
+        conn = self._connect()
+        try:
+            row = conn.execute("SELECT COUNT(*) FROM doctors").fetchone()
+            return int(row[0])
+        finally:
+            conn.close()
 
     def count_active_appointments(self) -> int:
-        # TODO (Anggota 1): Hitung janji berstatus 'Terjadwal'
-        pass
+        """Hitung janji berstatus 'Terjadwal'."""
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) FROM appointments
+                WHERE COALESCE(status, 'Terjadwal') = 'Terjadwal'
+                """
+            ).fetchone()
+            return int(row[0])
+        finally:
+            conn.close()

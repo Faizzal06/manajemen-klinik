@@ -81,7 +81,9 @@ def main() -> None:
     account_repo = AccountRepository()
     auth_service = AuthService(account_repo, repo)
 
-    # TODO (Anggota 1): Panggil auth_service.ensure_default_admin() saat pertama kali.
+    # Buat akun admin default saat aplikasi pertama kali dijalankan.
+    auth_service.ensure_default_admin()
+
     account = get_current_account(auth_service)
     if account is None:
         render_login_page(auth_service)
