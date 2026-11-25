@@ -3,7 +3,20 @@ from datetime import date
 import streamlit as st
 
 from database import ClinicRepository
+from exceptions import UnauthorizedActionError
 from models import DoctorAccount
+
+_FLASH_KEY = "doctor_portal_flash"
+
+
+def _show_flash() -> None:
+    message = st.session_state.pop(_FLASH_KEY, None)
+    if message:
+        st.success(message)
+
+
+def _set_flash(message: str) -> None:
+    st.session_state[_FLASH_KEY] = message
 
 
 def _load_appointments(repo: ClinicRepository, doctor_id: int) -> list:
@@ -96,6 +109,7 @@ def render_doctor_appointments_page(
         "Daftar janji yang ditangani oleh dokter yang sedang login. "
         "Gunakan menu Pemeriksaan untuk mengisi hasil pemeriksaan."
     )
+    _show_flash()
 
     appointments = _load_appointments(repo, account.doctor_id)
     if not appointments:
@@ -152,15 +166,45 @@ def render_doctor_appointments_page(
         )
 
     if pilihan.status != "Terjadwal":
-        st.caption("Hanya janji berstatus Terjadwal yang dapat diperiksa.")
+        st.caption(
+            "Hanya janji berstatus Terjadwal yang dapat diperiksa atau "
+            "dibatalkan."
+        )
         return
 
-    if st.button("Pilih untuk Pemeriksaan", type="primary"):
+    if st.button(
+        "Pilih untuk Pemeriksaan",
+        type="primary",
+        key=f"doctor_select_exam_{pilihan.id}",
+    ):
         st.session_state["selected_appointment_id"] = pilihan.id
         st.success(
             "Janji dipilih. Buka menu **Pemeriksaan** untuk mengisi diagnosis "
             "dan tindakan."
         )
+
+    with st.expander("Batalkan janji"):
+        st.warning("Janji yang dibatalkan tidak dapat dikembalikan.")
+        konfirmasi = st.checkbox(
+            f"Saya yakin ingin membatalkan janji {pilihan.patient.nama}.",
+            key=f"doctor_confirm_cancel_{pilihan.id}",
+        )
+        if st.button(
+            "Batalkan Janji",
+            disabled=not konfirmasi,
+            key=f"doctor_cancel_{pilihan.id}",
+        ):
+            try:
+                repo.cancel_appointment(pilihan.id)
+            except Exception as exc:
+                st.error(f"Gagal membatalkan janji: {exc}")
+            else:
+                st.session_state.pop("selected_appointment_id", None)
+                _set_flash(
+                    f"Janji {pilihan.patient.nama} pada "
+                    f"{pilihan.tanggal} pukul {pilihan.waktu} dibatalkan."
+                )
+                st.rerun()
 
 
 def render_doctor_history_page(repo: ClinicRepository, account: DoctorAccount) -> None:
@@ -212,9 +256,84 @@ def render_doctor_history_page(repo: ClinicRepository, account: DoctorAccount) -
 
 def render_examination_page(repo: ClinicRepository, account: DoctorAccount) -> None:
     st.header("🩺 Pemeriksaan")
-    st.info("Form pemeriksaan siap diimplementasikan.")
-    # TODO (Anggota 4):
-    # - Pilih janji berstatus 'Terjadwal' milik dokter yang login.
-    # - Tampilkan keluhan pasien.
-    # - Form diagnosis dan tindakan, lalu panggil repo.update_examination(...).
-    # - Pastikan dokter tidak dapat memeriksa janji milik dokter lain.
+    st.caption(
+        "Pilih janji milik Anda yang masih berstatus Terjadwal, lalu isi "
+        "diagnosis dan tindakan. Status janji akan berubah menjadi Selesai."
+    )
+    _show_flash()
+
+    try:
+        appointments = repo.get_appointments_by_doctor(account.doctor_id) or []
+    except Exception as exc:
+        st.error(f"Gagal memuat janji dokter: {exc}")
+        return
+
+    terjadwal = sorted(
+        [
+            appointment
+            for appointment in appointments
+            if appointment.status == "Terjadwal"
+        ],
+        key=_sort_key,
+    )
+    if not terjadwal:
+        st.info(
+            "Tidak ada janji berstatus Terjadwal yang dapat diperiksa saat ini."
+        )
+        return
+
+    opsi_janji = {appointment.id: appointment for appointment in terjadwal}
+    daftar_id = list(opsi_janji)
+    selected_id = st.session_state.get("selected_appointment_id")
+    default_index = daftar_id.index(selected_id) if selected_id in daftar_id else 0
+
+    pilihan_id = st.selectbox(
+        "Pilih janji",
+        options=daftar_id,
+        index=default_index,
+        format_func=lambda appointment_id: _format_appointment_label(
+            opsi_janji[appointment_id]
+        ),
+        key="examination_appointment_select",
+    )
+    pilihan = opsi_janji[pilihan_id]
+
+    st.markdown(
+        f"**Pasien:** {_patient_name(pilihan)} "
+        f"({pilihan.patient.no_rm})  \n"
+        f"**Jadwal:** {pilihan.tanggal} pukul {pilihan.waktu}  \n"
+        f"**Keluhan:** {pilihan.keluhan or '-'}"
+    )
+
+    with st.form(f"form_pemeriksaan_dokter_{pilihan.id}"):
+        diagnosis = st.text_area(
+            "Diagnosis *",
+            height=100,
+            key=f"examination_diagnosis_{pilihan.id}",
+        )
+        tindakan = st.text_area(
+            "Tindakan *",
+            height=100,
+            key=f"examination_tindakan_{pilihan.id}",
+        )
+        submitted = st.form_submit_button(
+            "Simpan Hasil Pemeriksaan", type="primary"
+        )
+
+    if not submitted:
+        return
+
+    try:
+        if getattr(pilihan.doctor, "id", None) != account.doctor_id:
+            raise UnauthorizedActionError(
+                "Janji ini bukan milik dokter yang sedang login."
+            )
+        repo.update_examination(pilihan.id, diagnosis, tindakan)
+    except Exception as exc:
+        st.error(f"Gagal menyimpan hasil pemeriksaan: {exc}")
+    else:
+        st.session_state.pop("selected_appointment_id", None)
+        _set_flash(
+            f"Hasil pemeriksaan {pilihan.patient.nama} berhasil disimpan."
+        )
+        st.rerun()

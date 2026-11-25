@@ -1,6 +1,7 @@
 from .clinic_exceptions import (
     ClinicError,
     AppointmentConflictError,
+    AppointmentNotFoundError,
     PatientNotFoundError,
     DoctorNotFoundError,
     DuplicateMedicalRecordError,

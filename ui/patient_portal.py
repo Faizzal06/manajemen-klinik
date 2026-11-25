@@ -12,6 +12,18 @@ from database import ClinicRepository
 from exceptions import AppointmentConflictError
 from models import Appointment, Patient, PatientAccount
 
+_FLASH_KEY = "patient_flash"
+
+
+def _show_flash() -> None:
+    message = st.session_state.pop(_FLASH_KEY, None)
+    if message:
+        st.success(message)
+
+
+def _set_flash(message: str) -> None:
+    st.session_state[_FLASH_KEY] = message
+
 
 def _show_error(aksi: str, exc: Exception) -> None:
     st.error(f"Gagal {aksi}: {exc}")
@@ -27,6 +39,17 @@ def _load_appointments(repo: ClinicRepository, patient_id: int) -> list:
 
 def _sort_key(appointment) -> tuple[str, str]:
     return (appointment.tanggal, appointment.waktu)
+
+
+def _jadwal_belum_lewat(appointment) -> bool:
+    """True jika tanggal dan waktu janji belum lewat."""
+    try:
+        jadwal = datetime.fromisoformat(
+            f"{appointment.tanggal}T{appointment.waktu}"
+        )
+    except (TypeError, ValueError):
+        return False
+    return jadwal >= datetime.now()
 
 
 def _doctor_name(appointment) -> str:
@@ -141,28 +164,22 @@ def _render_booking_tab(repo: ClinicRepository, patient: Patient | None) -> None
                 waktu=waktu,
                 keluhan=keluhan.strip(),
             )
-            appointment_id = repo.create_appointment(janji)
+            repo.create_appointment(janji)
         except AppointmentConflictError as exc:
             st.error(f"Jadwal bentrok: {exc}")
         except Exception as exc:
             _show_error("menyimpan janji", exc)
         else:
-            if appointment_id is None:
-                # create_appointment() masih stub milik Anggota 4.
-                st.warning(
-                    "Janji belum dapat disimpan karena layanan janji temu "
-                    "belum tersedia."
-                )
-            else:
-                st.success(
-                    f"Janji dengan {dokter.nama} pada "
-                    f"{tanggal.isoformat()} pukul {waktu} berhasil dibuat."
-                )
-                st.rerun()
+            _set_flash(
+                f"Janji dengan {dokter.nama} pada "
+                f"{tanggal.isoformat()} pukul {waktu} berhasil dibuat."
+            )
+            st.rerun()
 
 
 def render_patient_dashboard(repo: ClinicRepository, account: PatientAccount) -> None:
     st.header(f"🏠 Dashboard Pasien — {account.nama}")
+    _show_flash()
 
     try:
         patient = repo.get_patient_by_id(account.patient_id)
@@ -209,6 +226,55 @@ def render_patient_dashboard(repo: ClinicRepository, account: PatientAccount) ->
                 use_container_width=True,
                 hide_index=True,
             )
+
+            janji_bisa_dibatalkan = [
+                appointment
+                for appointment in sorted(appointments, key=_sort_key)
+                if appointment.status == "Terjadwal"
+                and _jadwal_belum_lewat(appointment)
+            ]
+            if janji_bisa_dibatalkan:
+                st.subheader("Batalkan Janji")
+                opsi_janji = {
+                    appointment.id: appointment
+                    for appointment in janji_bisa_dibatalkan
+                }
+                pilihan_id = st.selectbox(
+                    "Pilih janji",
+                    options=list(opsi_janji),
+                    format_func=lambda appointment_id: (
+                        f"{opsi_janji[appointment_id].tanggal} "
+                        f"{opsi_janji[appointment_id].waktu} — "
+                        f"{_doctor_name(opsi_janji[appointment_id])}"
+                    ),
+                    key="patient_cancel_select",
+                )
+                pilihan = opsi_janji[pilihan_id]
+                konfirmasi = st.checkbox(
+                    f"Saya yakin ingin membatalkan janji pada "
+                    f"{pilihan.tanggal} pukul {pilihan.waktu}.",
+                    key=f"patient_confirm_cancel_{pilihan.id}",
+                )
+                if st.button(
+                    "Batalkan Janji",
+                    disabled=not konfirmasi,
+                    key=f"patient_cancel_submit_{pilihan.id}",
+                ):
+                    try:
+                        repo.cancel_appointment(pilihan.id)
+                    except Exception as exc:
+                        _show_error("membatalkan janji", exc)
+                    else:
+                        _set_flash(
+                            f"Janji pada {pilihan.tanggal} pukul "
+                            f"{pilihan.waktu} berhasil dibatalkan."
+                        )
+                        st.rerun()
+            elif janji_aktif:
+                st.caption(
+                    "Tidak ada janji aktif yang belum lewat sehingga tidak "
+                    "ada janji yang dapat dibatalkan."
+                )
 
     with tab_riwayat:
         riwayat = sorted(

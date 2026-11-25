@@ -4,11 +4,41 @@ import sqlite3
 from models import Patient, Doctor, Appointment
 from exceptions import (
     AppointmentConflictError,
+    AppointmentNotFoundError,
     PatientNotFoundError,
     DoctorNotFoundError,
     DuplicateMedicalRecordError,
 )
 from .connection import get_connection
+
+
+# Query dasar untuk mengambil janji beserta objek pasien dan dokternya.
+_QUERY_APPOINTMENT = """
+    SELECT
+        a.id AS appointment_id,
+        a.tanggal,
+        a.waktu,
+        a.keluhan,
+        a.diagnosis,
+        a.tindakan,
+        a.status,
+        p.id AS patient_id,
+        p.no_rm,
+        p.nama AS patient_nama,
+        p.alamat AS patient_alamat,
+        p.no_telepon AS patient_telepon,
+        p.tanggal_lahir,
+        p.jenis_kelamin,
+        d.id AS doctor_id,
+        d.nama AS doctor_nama,
+        d.alamat AS doctor_alamat,
+        d.no_telepon AS doctor_telepon,
+        d.spesialisasi,
+        d.jadwal_praktik
+    FROM appointments a
+    JOIN patients p ON p.id = a.patient_id
+    JOIN doctors d ON d.id = a.doctor_id
+"""
 
 
 class ClinicRepository:
@@ -307,41 +337,212 @@ class ClinicRepository:
     # ==========================================
     # CRUD JANJI & PEMERIKSAAN (Anggota 4)
     # ==========================================
+    def _row_to_appointment(self, row) -> Appointment:
+        """Mengubah satu baris join appointments menjadi objek Appointment."""
+        patient = Patient(
+            patient_id=row["patient_id"],
+            no_rm=row["no_rm"],
+            nama=row["patient_nama"],
+            alamat=row["patient_alamat"] or "",
+            no_telepon=row["patient_telepon"] or "",
+            tanggal_lahir=row["tanggal_lahir"] or "",
+            jenis_kelamin=row["jenis_kelamin"] or "",
+        )
+        doctor = Doctor(
+            doctor_id=row["doctor_id"],
+            nama=row["doctor_nama"],
+            alamat=row["doctor_alamat"] or "",
+            no_telepon=row["doctor_telepon"] or "",
+            spesialisasi=row["spesialisasi"],
+            jadwal_praktik=row["jadwal_praktik"],
+        )
+        return Appointment(
+            appointment_id=row["appointment_id"],
+            patient=patient,
+            doctor=doctor,
+            tanggal=row["tanggal"],
+            waktu=row["waktu"],
+            keluhan=row["keluhan"] or "",
+            diagnosis=row["diagnosis"] or "",
+            tindakan=row["tindakan"] or "",
+            status=row["status"] or "Terjadwal",
+        )
+
+    def _fetch_appointments(
+        self,
+        where: str = "",
+        params: tuple = (),
+        order_by: str = "a.tanggal, a.waktu, a.id",
+    ) -> list[Appointment]:
+        """Mengambil janji dengan filter opsional dan mengembalikan objeknya."""
+        conn = self._connect()
+        try:
+            query = _QUERY_APPOINTMENT
+            if where:
+                query += f" WHERE {where}"
+            query += f" ORDER BY {order_by}"
+            rows = conn.execute(query, params).fetchall()
+            return [self._row_to_appointment(row) for row in rows]
+        finally:
+            conn.close()
+
     def create_appointment(self, appointment: Appointment) -> int:
-        # TODO (Anggota 4): Cek bentrok jadwal dokter -> raise AppointmentConflictError jika bentrok, lalu insert
-        pass
+        """Menyimpan janji baru dan mengembalikan ID hasil insert.
+
+        Raise AppointmentConflictError jika dokter sudah memiliki janji lain
+        pada tanggal dan waktu yang sama (selain janji yang dibatalkan).
+        """
+        patient_id = appointment.patient.id if appointment.patient is not None else None
+        doctor_id = appointment.doctor.id if appointment.doctor is not None else None
+
+        if patient_id is None:
+            raise PatientNotFoundError(
+                "Data pasien belum tersimpan sehingga janji tidak dapat dibuat."
+            )
+        if doctor_id is None:
+            raise DoctorNotFoundError(
+                "Data dokter belum tersimpan sehingga janji tidak dapat dibuat."
+            )
+
+        conn = self._connect()
+        try:
+            bentrok = conn.execute(
+                """
+                SELECT 1 FROM appointments
+                WHERE doctor_id = ? AND tanggal = ? AND waktu = ?
+                  AND COALESCE(status, 'Terjadwal') <> 'Dibatalkan'
+                LIMIT 1
+                """,
+                (doctor_id, appointment.tanggal, appointment.waktu),
+            ).fetchone()
+            if bentrok is not None:
+                raise AppointmentConflictError(
+                    f"Jadwal dokter {appointment.doctor.nama} pada "
+                    f"{appointment.tanggal} pukul {appointment.waktu} "
+                    "sudah terisi."
+                )
+
+            cursor = conn.execute(
+                """
+                INSERT INTO appointments
+                    (patient_id, doctor_id, tanggal, waktu, keluhan,
+                     diagnosis, tindakan, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    patient_id,
+                    doctor_id,
+                    appointment.tanggal,
+                    appointment.waktu,
+                    appointment.keluhan,
+                    appointment.diagnosis,
+                    appointment.tindakan,
+                    appointment.status,
+                ),
+            )
+            conn.commit()
+            appointment.id = int(cursor.lastrowid)
+            return appointment.id
+        finally:
+            conn.close()
 
     def get_all_appointments(self) -> list[Appointment]:
-        # TODO (Anggota 4): Ambil semua janji beserta objek Patient & Doctor
-        pass
+        """Mengambil seluruh janji, diurutkan berdasarkan tanggal dan waktu."""
+        return self._fetch_appointments()
 
     def get_appointment_by_id(self, appointment_id: int) -> Appointment:
-        # TODO (Anggota 4): Ambil 1 janji; raise error khusus jika tidak ditemukan
-        pass
+        """Mengambil satu janji; raise AppointmentNotFoundError jika tidak ada."""
+        appointments = self._fetch_appointments("a.id = ?", (appointment_id,))
+        if not appointments:
+            raise AppointmentNotFoundError(
+                f"Janji dengan ID {appointment_id} tidak ditemukan."
+            )
+        return appointments[0]
 
     def get_appointments_by_patient(self, patient_id: int) -> list[Appointment]:
-        # TODO (Anggota 4): Ambil janji milik pasien tertentu
-        pass
+        """Mengambil janji milik pasien tertentu."""
+        return self._fetch_appointments("a.patient_id = ?", (patient_id,))
 
     def get_appointments_by_doctor(self, doctor_id: int) -> list[Appointment]:
-        # TODO (Anggota 4): Ambil janji milik dokter tertentu
-        pass
+        """Mengambil janji milik dokter tertentu."""
+        return self._fetch_appointments("a.doctor_id = ?", (doctor_id,))
 
     def get_booked_times(self, doctor_id: int, tanggal: str) -> list[str]:
-        # TODO (Anggota 4): Ambil daftar waktu yang sudah terisi pada dokter dan tanggal tersebut
-        pass
+        """Mengambil slot waktu terisi pada dokter dan tanggal tertentu.
 
-    def update_examination(self, appointment_id: int, diagnosis: str, tindakan: str) -> None:
-        # TODO (Anggota 4): Simpan hasil pemeriksaan dan ubah status menjadi 'Selesai'
-        pass
+        Janji berstatus 'Dibatalkan' tidak dihitung sebagai slot terisi.
+        """
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                """
+                SELECT waktu FROM appointments
+                WHERE doctor_id = ? AND tanggal = ?
+                  AND COALESCE(status, 'Terjadwal') <> 'Dibatalkan'
+                ORDER BY waktu
+                """,
+                (doctor_id, tanggal),
+            ).fetchall()
+            return [row["waktu"] for row in rows]
+        finally:
+            conn.close()
+
+    def update_examination(
+        self, appointment_id: int, diagnosis: str, tindakan: str
+    ) -> None:
+        """Menyimpan hasil pemeriksaan dan mengubah status menjadi 'Selesai'."""
+        appointment = self.get_appointment_by_id(appointment_id)
+        appointment.selesaikan_pemeriksaan(diagnosis, tindakan)
+
+        conn = self._connect()
+        try:
+            cursor = conn.execute(
+                """
+                UPDATE appointments
+                SET diagnosis = ?, tindakan = ?, status = ?
+                WHERE id = ?
+                """,
+                (
+                    appointment.diagnosis,
+                    appointment.tindakan,
+                    appointment.status,
+                    appointment_id,
+                ),
+            )
+            conn.commit()
+            if cursor.rowcount == 0:
+                raise AppointmentNotFoundError(
+                    f"Janji dengan ID {appointment_id} tidak ditemukan."
+                )
+        finally:
+            conn.close()
 
     def cancel_appointment(self, appointment_id: int) -> None:
-        # TODO (Anggota 4): Ubah status janji menjadi 'Dibatalkan'
-        pass
+        """Membatalkan janji berstatus 'Terjadwal'."""
+        appointment = self.get_appointment_by_id(appointment_id)
+        appointment.batalkan_janji()
+
+        conn = self._connect()
+        try:
+            cursor = conn.execute(
+                "UPDATE appointments SET status = ? WHERE id = ?",
+                (appointment.status, appointment_id),
+            )
+            conn.commit()
+            if cursor.rowcount == 0:
+                raise AppointmentNotFoundError(
+                    f"Janji dengan ID {appointment_id} tidak ditemukan."
+                )
+        finally:
+            conn.close()
 
     def get_patient_history(self, patient_id: int) -> list[Appointment]:
-        # TODO (Anggota 4): Ambil riwayat kunjungan/pemeriksaan berdasarkan patient_id
-        pass
+        """Mengambil riwayat kunjungan selesai milik pasien, terbaru lebih dulu."""
+        return self._fetch_appointments(
+            "a.patient_id = ? AND COALESCE(a.status, 'Terjadwal') = 'Selesai'",
+            (patient_id,),
+            "a.tanggal DESC, a.waktu DESC, a.id DESC",
+        )
 
     # ==========================================
     # STATISTIK DASHBOARD (Anggota 1)

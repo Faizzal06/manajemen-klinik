@@ -4,7 +4,7 @@ import unittest
 
 from database import ClinicRepository, init_db
 from exceptions import DoctorNotFoundError
-from models import Doctor
+from models import Appointment, Doctor, Patient
 
 
 class TestClinicRepository(unittest.TestCase):
@@ -51,8 +51,44 @@ class TestClinicRepository(unittest.TestCase):
         pass
 
     def test_slot_waktu_terisi(self):
-        # TODO: Uji get_booked_times() pada dokter dan tanggal tertentu.
-        pass
+        pasien = Patient(
+            patient_id=None,
+            no_rm="RM-0001",
+            nama="Budi Santoso",
+            alamat="",
+            no_telepon="",
+            tanggal_lahir="2000-01-01",
+            jenis_kelamin="Laki-laki",
+        )
+        self.repo.add_patient(pasien)
+        dokter = Doctor(
+            doctor_id=None,
+            nama="Andi Pratama",
+            alamat="",
+            no_telepon="",
+            spesialisasi="Umum",
+            jadwal_praktik="Senin - Jumat, 08.00 - 12.00",
+        )
+        self.repo.add_doctor(dokter)
+        janji = Appointment(
+            appointment_id=None,
+            patient=pasien,
+            doctor=dokter,
+            tanggal="2030-01-07",
+            waktu="09:00",
+            keluhan="Demam",
+        )
+        self.repo.create_appointment(janji)
+
+        self.assertEqual(
+            self.repo.get_booked_times(dokter.id, "2030-01-07"), ["09:00"]
+        )
+
+        self.repo.cancel_appointment(janji.id)
+
+        self.assertEqual(
+            self.repo.get_booked_times(dokter.id, "2030-01-07"), []
+        )
 
 
 if __name__ == "__main__":

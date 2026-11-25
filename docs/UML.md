@@ -220,6 +220,7 @@ classDiagram
 classDiagram
     class ClinicError
     class AppointmentConflictError
+    class AppointmentNotFoundError
     class PatientNotFoundError
     class DoctorNotFoundError
     class DuplicateMedicalRecordError
@@ -230,6 +231,7 @@ classDiagram
     class UnauthorizedActionError
 
     ClinicError <|-- AppointmentConflictError
+    ClinicError <|-- AppointmentNotFoundError
     ClinicError <|-- PatientNotFoundError
     ClinicError <|-- DoctorNotFoundError
     ClinicError <|-- DuplicateMedicalRecordError

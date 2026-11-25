@@ -8,6 +8,11 @@ class AppointmentConflictError(ClinicError):
     pass
 
 
+class AppointmentNotFoundError(ClinicError):
+    """Dilempar jika data janji temu tidak ditemukan."""
+    pass
+
+
 class PatientNotFoundError(ClinicError):
     """Dilempar jika data pasien tidak ditemukan."""
     pass

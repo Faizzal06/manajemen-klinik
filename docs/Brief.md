@@ -191,10 +191,11 @@ login/booking) tersedia di [`UML.md`](UML.md).
     `get_role_label()`, daftar menu, dan hak akses dengan perilaku
     berbeda. Navigasi aplikasi dibangun dari hasil polymorphism ini.
 6.  **Custom Exception:** membuat exception khusus, antara lain
-    `AppointmentConflictError`, `PatientNotFoundError`,
-    `DoctorNotFoundError`, `UsernameAlreadyExistsError`,
-    `AuthenticationError`, `AccountNotFoundError`,
-    `InvalidAccountDataError`, dan `UnauthorizedActionError`.
+    `AppointmentConflictError`, `AppointmentNotFoundError`,
+    `PatientNotFoundError`, `DoctorNotFoundError`,
+    `UsernameAlreadyExistsError`, `AuthenticationError`,
+    `AccountNotFoundError`, `InvalidAccountDataError`, dan
+    `UnauthorizedActionError`.
 
 ------------------------------------------------------------------------
 
