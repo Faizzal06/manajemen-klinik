@@ -82,6 +82,6 @@ def render_history_page(repo: ClinicRepository) -> None:
 
     st.dataframe(
         _appointment_rows(riwayat),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )

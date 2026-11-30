@@ -72,14 +72,22 @@ def _appointment_rows(appointments: list) -> list[dict]:
     ]
 
 
-def _slot_waktu() -> list[str]:
-    """Membuat daftar slot waktu praktik dari konfigurasi klinik."""
+def _slot_waktu(tanggal: date | None = None) -> list[str]:
+    """Membuat daftar slot waktu praktik dari konfigurasi klinik.
+
+    Jika ``tanggal`` adalah hari ini, slot yang sudah lewat tidak
+    ditampilkan agar pasien tidak membuat janji di masa lalu.
+    """
     slot = []
     saat_ini = datetime.combine(date.today(), time(CLINIC_OPEN_HOUR, 0))
     batas = datetime.combine(date.today(), time(CLINIC_CLOSE_HOUR, 0))
     while saat_ini < batas:
         slot.append(saat_ini.strftime("%H:%M"))
         saat_ini += timedelta(minutes=SLOT_INTERVAL_MINUTES)
+
+    if tanggal == date.today():
+        sekarang = datetime.now().strftime("%H:%M")
+        slot = [waktu for waktu in slot if waktu > sekarang]
     return slot
 
 
@@ -141,10 +149,13 @@ def _render_booking_tab(repo: ClinicRepository, patient: Patient | None) -> None
         waktu_terisi = set()
 
     slot_tersedia = [
-        slot for slot in _slot_waktu() if slot not in waktu_terisi
+        slot for slot in _slot_waktu(tanggal) if slot not in waktu_terisi
     ]
     if not slot_tersedia:
-        st.warning("Semua slot waktu pada tanggal ini sudah terisi.")
+        st.warning(
+            "Tidak ada slot waktu tersedia pada tanggal ini. "
+            "Slot mungkin sudah lewat atau sudah terisi."
+        )
         return
 
     waktu = st.selectbox(
@@ -223,7 +234,7 @@ def render_patient_dashboard(repo: ClinicRepository, account: PatientAccount) ->
         else:
             st.dataframe(
                 _appointment_rows(sorted(appointments, key=_sort_key)),
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
 
@@ -291,6 +302,6 @@ def render_patient_dashboard(repo: ClinicRepository, account: PatientAccount) ->
         else:
             st.dataframe(
                 _appointment_rows(riwayat),
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )

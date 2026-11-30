@@ -200,7 +200,7 @@ def render_doctors_page(
                     }
                     for dokter in doctors
                 ],
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
 

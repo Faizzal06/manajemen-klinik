@@ -96,7 +96,7 @@ def render_doctor_dashboard(repo: ClinicRepository, account: DoctorAccount) -> N
     else:
         st.dataframe(
             _appointment_rows(janji_hari_ini),
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
 
@@ -139,7 +139,7 @@ def render_doctor_appointments_page(
 
     st.dataframe(
         _appointment_rows(hasil_filter),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
@@ -249,7 +249,7 @@ def render_doctor_history_page(repo: ClinicRepository, account: DoctorAccount) -
 
     st.dataframe(
         _appointment_rows(riwayat_pasien),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 

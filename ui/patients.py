@@ -220,7 +220,7 @@ def render_patients_page(repo: ClinicRepository) -> None:
                     }
                     for pasien in hasil
                 ],
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
 

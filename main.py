@@ -23,11 +23,14 @@ from ui import (
 def render_sidebar(account: Account) -> str:
     """Menampilkan identitas pengguna dan menu sesuai role."""
     st.sidebar.title("🏥 Manajemen Klinik")
-    st.sidebar.caption(f"{account.get_role_label()} • {account.nama}")
+    st.sidebar.markdown(f"**{account.nama}**")
+    st.sidebar.caption(f"{account.get_role_label()} • @{account.username}")
+    st.sidebar.divider()
 
     menu = st.sidebar.radio("Navigasi", account.get_menu_items())
 
-    if st.sidebar.button("Logout"):
+    st.sidebar.divider()
+    if st.sidebar.button("Logout", width="stretch"):
         logout()
         st.rerun()
 
@@ -41,6 +44,11 @@ def render_page(
     auth_service: AuthService,
 ) -> None:
     """Menjalankan halaman berdasarkan menu yang dipilih."""
+    # Pertahanan tambahan: menu di luar hak akses role tidak boleh dibuka.
+    if menu not in account.get_menu_items():
+        st.error("Anda tidak memiliki hak akses ke halaman ini.")
+        return
+
     if menu == "Dashboard":
         if account.get_role() == "admin":
             render_dashboard(repo)

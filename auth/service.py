@@ -27,6 +27,11 @@ class AuthService:
         if self._account_repo.count_admins() > 0:
             return False
 
+        # Hindari error duplikat bila username admin default sudah terpakai
+        # (misalnya akun admin tersebut sedang nonaktif).
+        if self._account_repo.get_by_username(DEFAULT_ADMIN_USERNAME) is not None:
+            return False
+
         self._account_repo.create_admin(
             DEFAULT_ADMIN_USERNAME,
             hash_password(DEFAULT_ADMIN_PASSWORD),
@@ -155,22 +160,40 @@ class AuthService:
             account_id, hash_password(new_password)
         )
 
-    def set_account_active(self, account_id: int, is_active: bool) -> None:
-        """Aktifkan/nonaktifkan akun; cegah menonaktifkan admin terakhir."""
+    def set_account_active(
+        self,
+        account_id: int,
+        is_active: bool,
+        actor_id: int | None = None,
+    ) -> None:
+        """Aktifkan/nonaktifkan akun.
+
+        ``actor_id`` adalah akun yang melakukan aksi. Bila diisi, admin tidak
+        diizinkan menonaktifkan akunnya sendiri. Selain itu, akun admin aktif
+        terakhir juga tidak boleh dinonaktifkan.
+        """
         account = self._account_repo.get_by_id(account_id)
         is_active = bool(is_active)
 
-        if (
-            not is_active
-            and account.get_role() == "admin"
-            and self._account_repo.count_admins() <= 1
-        ):
-            raise UnauthorizedActionError(
-                "Akun admin aktif terakhir tidak boleh dinonaktifkan."
-            )
+        if not is_active:
+            if actor_id is not None and actor_id == account_id:
+                raise UnauthorizedActionError(
+                    "Anda tidak dapat menonaktifkan akun sendiri."
+                )
+            if (
+                account.get_role() == "admin"
+                and self._account_repo.count_admins() <= 1
+            ):
+                raise UnauthorizedActionError(
+                    "Akun admin aktif terakhir tidak boleh dinonaktifkan."
+                )
 
         self._account_repo.set_active(account_id, is_active)
 
     def get_account(self, account_id: int) -> Account:
         """Mengambil akun berdasarkan ID."""
         return self._account_repo.get_by_id(account_id)
+
+    def list_accounts(self) -> list[Account]:
+        """Mengambil seluruh akun untuk halaman Manajemen Akun."""
+        return self._account_repo.list_accounts()

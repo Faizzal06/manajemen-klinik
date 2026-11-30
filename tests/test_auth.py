@@ -260,6 +260,33 @@ class TestAuthService(unittest.TestCase):
         self.assertTrue(self.account_repo.get_by_id(admin.id).is_active)
         self.assertEqual(self.account_repo.count_admins(), 1)
 
+    def test_admin_tidak_boleh_menonaktifkan_akun_sendiri(self):
+        self.auth_service.ensure_default_admin()
+        admin = self.account_repo.get_by_username(DEFAULT_ADMIN_USERNAME)
+
+        with self.assertRaises(UnauthorizedActionError):
+            self.auth_service.set_account_active(
+                admin.id, False, actor_id=admin.id
+            )
+
+        self.assertTrue(self.account_repo.get_by_id(admin.id).is_active)
+
+    def test_admin_dapat_menonaktifkan_admin_lain(self):
+        self.auth_service.ensure_default_admin()
+        admin_utama = self.account_repo.get_by_username(DEFAULT_ADMIN_USERNAME)
+        admin_kedua_id = self.account_repo.create_admin(
+            "admin.kedua", hash_password("rahasia123")
+        )
+
+        self.auth_service.set_account_active(
+            admin_kedua_id, False, actor_id=admin_utama.id
+        )
+
+        self.assertFalse(
+            self.account_repo.get_by_id(admin_kedua_id).is_active
+        )
+        self.assertEqual(self.account_repo.count_admins(), 1)
+
     def test_akun_dapat_dinonaktifkan_dan_diaktifkan_kembali(self):
         akun = self._daftar_pasien()
 
@@ -283,7 +310,7 @@ class TestAuthService(unittest.TestCase):
         self.auth_service.ensure_default_admin()
         self._daftar_pasien()
 
-        daftar = self.account_repo.list_accounts()
+        daftar = self.auth_service.list_accounts()
 
         self.assertEqual(len(daftar), 2)
         self.assertEqual(

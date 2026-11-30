@@ -4,7 +4,7 @@ APP_NAME = "Sistem Manajemen Klinik"
 
 # --- Autentikasi ---
 DEFAULT_ADMIN_USERNAME = "admin"
-DEFAULT_ADMIN_PASSWORD = "admin123"  # TODO: wajib diganti sebelum presentasi
+DEFAULT_ADMIN_PASSWORD = "admin123"  # Password demo; wajib diganti sebelum presentasi.
 MIN_PASSWORD_LENGTH = 8
 PASSWORD_HASH_ITERATIONS = 260_000
 SESSION_KEY = "account_id"

@@ -167,8 +167,9 @@ classDiagram
         +create_doctor_account(doctor_id, username, password) int
         +change_password(account_id, old_password, new_password) void
         +reset_password(account_id, new_password) void
-        +set_account_active(account_id, is_active) void
+        +set_account_active(account_id, is_active, actor_id) void
         +get_account(account_id) Account
+        +list_accounts() list~Account~
     }
 
     class AccountRepository {
