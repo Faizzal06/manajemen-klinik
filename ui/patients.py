@@ -4,6 +4,14 @@ import streamlit as st
 
 from database import ClinicRepository
 from models import Patient
+from ui.theme import (
+    empty_state,
+    format_tanggal,
+    kpi_cards,
+    page_header,
+    profile_card,
+    section_title,
+)
 
 _FLASH_KEY = "patients_flash"
 
@@ -55,7 +63,9 @@ def _render_add_form(repo: ClinicRepository) -> None:
             max_value=date.today(),
         )
         alamat = st.text_area("Alamat", height=80)
-        submitted = st.form_submit_button("Simpan Pasien", type="primary")
+        submitted = st.form_submit_button(
+            "Simpan Pasien", type="primary", width="stretch"
+        )
 
     if not submitted:
         return
@@ -97,6 +107,21 @@ def _render_edit_and_delete(
     )
     pilihan = opsi_pasien[pilihan_id]
 
+    profile_card(
+        pilihan.nama,
+        subtitle=f"Nomor rekam medis {pilihan.no_rm}",
+        chips=[
+            f"{pilihan.hitung_umur()} tahun",
+            pilihan.jenis_kelamin,
+        ],
+        fields=[
+            ("Tanggal lahir", format_tanggal(pilihan.tanggal_lahir)),
+            ("No. telepon", pilihan.no_telepon or "-"),
+            ("Alamat", pilihan.alamat or "-"),
+        ],
+    )
+    st.write("")
+
     with st.form(f"form_edit_pasien_{pilihan.id}"):
         st.text_input("No. Rekam Medis", value=pilihan.no_rm, disabled=True)
         nama = st.text_input("Nama lengkap *", value=pilihan.nama)
@@ -116,7 +141,9 @@ def _render_edit_and_delete(
             max_value=date.today(),
         )
         alamat = st.text_area("Alamat", value=pilihan.alamat, height=80)
-        submitted = st.form_submit_button("Simpan Perubahan", type="primary")
+        submitted = st.form_submit_button(
+            "Simpan Perubahan", type="primary", width="stretch"
+        )
 
     if submitted:
         if not nama.strip():
@@ -165,11 +192,44 @@ def _render_edit_and_delete(
                 st.rerun()
 
 
+def _render_patient_table(patients: list[Patient], hasil: list[Patient]) -> None:
+    if not hasil:
+        empty_state(
+            "search",
+            "Tidak ada data pasien yang cocok",
+            "Coba kata kunci lain atau tambahkan pasien baru melalui tab "
+            "Tambah Pasien.",
+        )
+        return
+
+    st.caption(f"Menampilkan {len(hasil)} dari {len(patients)} pasien.")
+    st.dataframe(
+        [
+            {
+                "No. RM": pasien.no_rm,
+                "Nama": pasien.nama,
+                "Jenis Kelamin": pasien.jenis_kelamin,
+                "Tanggal Lahir": format_tanggal(pasien.tanggal_lahir),
+                "Umur": pasien.hitung_umur(),
+                "No. Telepon": pasien.no_telepon or "-",
+                "Alamat": pasien.alamat or "-",
+            }
+            for pasien in hasil
+        ],
+        width="stretch",
+        hide_index=True,
+    )
+
+
 def render_patients_page(repo: ClinicRepository) -> None:
-    st.header("🧑‍⚕️ Manajemen Pasien")
-    st.caption(
-        "Kelola data pasien. Akun login pasien dibuat mandiri melalui "
-        "halaman login (tab Daftar Pasien)."
+    page_header(
+        "🧑",
+        "Manajemen Pasien",
+        subtitle=(
+            "Kelola data pasien. Akun login pasien dibuat mandiri melalui "
+            "halaman login (tab Daftar Pasien)."
+        ),
+        eyebrow="Data Master",
     )
     _show_flash()
 
@@ -179,15 +239,52 @@ def render_patients_page(repo: ClinicRepository) -> None:
         _show_error("memuat daftar pasien", exc)
         return
 
-    kolom_total, kolom_laki, kolom_perempuan = st.columns(3)
-    kolom_total.metric("Total Pasien", len(patients))
-    kolom_laki.metric(
-        "Laki-laki",
-        sum(1 for pasien in patients if pasien.jenis_kelamin == "Laki-laki"),
-    )
-    kolom_perempuan.metric(
-        "Perempuan",
-        sum(1 for pasien in patients if pasien.jenis_kelamin == "Perempuan"),
+    kpi_cards(
+        [
+            {
+                "label": "Total Pasien",
+                "value": len(patients),
+                "icon": "users",
+                "tone": "teal",
+                "hint": "Seluruh rekam medis",
+            },
+            {
+                "label": "Laki-laki",
+                "value": sum(
+                    1
+                    for pasien in patients
+                    if pasien.jenis_kelamin == "Laki-laki"
+                ),
+                "icon": "user",
+                "tone": "blue",
+                "hint": "Pasien terdaftar",
+            },
+            {
+                "label": "Perempuan",
+                "value": sum(
+                    1
+                    for pasien in patients
+                    if pasien.jenis_kelamin == "Perempuan"
+                ),
+                "icon": "user",
+                "tone": "rose",
+                "hint": "Pasien terdaftar",
+            },
+            {
+                "label": "Rata-rata Umur",
+                "value": (
+                    round(
+                        sum(pasien.hitung_umur() for pasien in patients)
+                        / len(patients)
+                    )
+                    if patients
+                    else 0
+                ),
+                "icon": "activity",
+                "tone": "amber",
+                "hint": "Tahun",
+            },
+        ]
     )
 
     tab_daftar, tab_tambah, tab_edit = st.tabs(
@@ -195,40 +292,34 @@ def render_patients_page(repo: ClinicRepository) -> None:
     )
 
     with tab_daftar:
-        keyword = st.text_input(
-            "Cari nama atau No. RM", key="patient_search"
-        )
-        try:
-            hasil = repo.get_all_patients(keyword) or []
-        except Exception as exc:
-            _show_error("mencari pasien", exc)
-            return
-
-        if not hasil:
-            st.info("Tidak ada data pasien yang cocok.")
-        else:
-            st.dataframe(
-                [
-                    {
-                        "No. RM": pasien.no_rm,
-                        "Nama": pasien.nama,
-                        "Jenis Kelamin": pasien.jenis_kelamin,
-                        "Tanggal Lahir": pasien.tanggal_lahir,
-                        "Umur": pasien.hitung_umur(),
-                        "No. Telepon": pasien.no_telepon,
-                        "Alamat": pasien.alamat,
-                    }
-                    for pasien in hasil
-                ],
-                width="stretch",
-                hide_index=True,
+        with st.container(key="kxcard_patient_list"):
+            section_title("Pencarian & Daftar", "Cari berdasarkan nama/No. RM")
+            keyword = st.text_input(
+                "Cari nama atau No. RM",
+                key="patient_search",
+                placeholder="Contoh: Siti atau RM-0001",
             )
+            try:
+                hasil = repo.get_all_patients(keyword) or []
+            except Exception as exc:
+                _show_error("mencari pasien", exc)
+                return
+
+            _render_patient_table(patients, hasil)
 
     with tab_tambah:
+        section_title(
+            "Tambah Pasien",
+            "Nomor rekam medis dibuat otomatis oleh sistem",
+        )
         _render_add_form(repo)
 
     with tab_edit:
         if not patients:
-            st.info("Belum ada data pasien yang dapat diedit.")
+            empty_state(
+                "users",
+                "Belum ada data pasien yang dapat diedit",
+                "Tambahkan pasien terlebih dahulu melalui tab Tambah Pasien.",
+            )
         else:
             _render_edit_and_delete(repo, patients)

@@ -3,6 +3,13 @@ import streamlit as st
 from auth import AuthService
 from exceptions import UnauthorizedActionError
 from models import Account, AdminAccount, DoctorAccount, PatientAccount
+from ui.theme import (
+    empty_state,
+    kpi_cards,
+    page_header,
+    profile_card,
+    section_title,
+)
 
 _FLASH_KEY = "accounts_admin_flash"
 _URUTAN_ROLE = {"admin": 0, "dokter": 1, "pasien": 2}
@@ -46,14 +53,36 @@ def _account_rows(accounts: list[Account]) -> list[dict]:
     ]
 
 
+def _account_profile(account: Account) -> None:
+    profile_card(
+        account.nama,
+        subtitle=f"@{account.username}",
+        chips=[
+            account.get_role_label(),
+            "Aktif" if account.is_active else "Nonaktif",
+        ],
+        fields=[
+            ("Username", account.username),
+            ("Role", account.get_role_label()),
+            ("Status", "Aktif" if account.is_active else "Nonaktif"),
+            ("Terhubung ke", _linked_data(account)),
+        ],
+    )
+
+
 def _render_account_list(accounts: list[Account]) -> None:
-    st.subheader("Daftar Akun")
     if not accounts:
-        st.info("Belum ada akun pengguna.")
+        empty_state(
+            "users",
+            "Belum ada akun pengguna",
+            "Akun admin pertama dibuat otomatis saat aplikasi dijalankan.",
+        )
         return
 
     keyword = st.text_input(
-        "Cari username atau nama", key="accounts_admin_search"
+        "Cari username atau nama",
+        key="accounts_admin_search",
+        placeholder="Contoh: admin atau Siti",
     ).strip().lower()
     hasil = [
         account
@@ -64,9 +93,14 @@ def _render_account_list(accounts: list[Account]) -> None:
     ]
 
     if not hasil:
-        st.info("Tidak ada akun yang cocok dengan pencarian.")
+        empty_state(
+            "search",
+            "Tidak ada akun yang cocok",
+            "Coba kata kunci lain.",
+        )
         return
 
+    st.caption(f"Menampilkan {len(hasil)} dari {len(accounts)} akun.")
     st.dataframe(
         _account_rows(hasil),
         width="stretch",
@@ -77,7 +111,6 @@ def _render_account_list(accounts: list[Account]) -> None:
 def _render_reset_password(
     auth_service: AuthService, accounts: list[Account]
 ) -> None:
-    st.subheader("Reset Password")
     st.caption(
         "Reset password oleh admin tidak memerlukan password lama. "
         "Sampaikan password baru kepada pemilik akun secara aman."
@@ -91,10 +124,8 @@ def _render_reset_password(
         key="accounts_admin_reset_select",
     )
     pilihan = opsi[pilihan_id]
-    st.caption(
-        f"Status akun: {'Aktif' if pilihan.is_active else 'Nonaktif'} • "
-        f"{_linked_data(pilihan)}"
-    )
+    _account_profile(pilihan)
+    st.write("")
 
     with st.form("form_reset_password", clear_on_submit=True):
         password_baru = st.text_input(
@@ -106,7 +137,7 @@ def _render_reset_password(
             "Konfirmasi password baru *", type="password"
         )
         submitted = st.form_submit_button(
-            "Reset Password", type="primary"
+            "Reset Password", type="primary", width="stretch"
         )
 
     if not submitted:
@@ -135,7 +166,6 @@ def _render_activation(
     auth_service: AuthService,
     accounts: list[Account],
 ) -> None:
-    st.subheader("Aktivasi / Nonaktivasi Akun")
     st.caption(
         "Akun nonaktif tidak dapat login, tetapi seluruh datanya tetap "
         "tersimpan. Admin tidak dapat menonaktifkan akunnya sendiri."
@@ -149,15 +179,8 @@ def _render_activation(
         key="accounts_admin_active_select",
     )
     pilihan = opsi[pilihan_id]
-
-    st.markdown(
-        f"**Username:** {pilihan.username}  \n"
-        f"**Nama:** {pilihan.nama}  \n"
-        f"**Role:** {pilihan.get_role_label()}  \n"
-        f"**Status saat ini:** "
-        f"{'Aktif' if pilihan.is_active else 'Nonaktif'}  \n"
-        f"**Terhubung ke:** {_linked_data(pilihan)}"
-    )
+    _account_profile(pilihan)
+    st.write("")
 
     if pilihan.id == account.id:
         st.info("Anda tidak dapat menonaktifkan akun sendiri.")
@@ -172,6 +195,7 @@ def _render_activation(
             "Nonaktifkan Akun",
             disabled=not konfirmasi,
             key=f"accounts_admin_deactivate_{pilihan.id}",
+            width="stretch",
         ):
             try:
                 auth_service.set_account_active(
@@ -191,6 +215,7 @@ def _render_activation(
             "Aktifkan Akun",
             type="primary",
             key=f"accounts_admin_activate_{pilihan.id}",
+            width="stretch",
         ):
             try:
                 auth_service.set_account_active(
@@ -208,10 +233,14 @@ def _render_activation(
 def render_accounts_admin_page(
     account: AdminAccount, auth_service: AuthService
 ) -> None:
-    st.header("🔑 Manajemen Akun")
-    st.caption(
-        "Kelola akun pengguna: lihat daftar akun, reset password, serta "
-        "aktifkan atau nonaktifkan akun."
+    page_header(
+        "🔑",
+        "Manajemen Akun",
+        subtitle=(
+            "Kelola akun pengguna: lihat daftar akun, reset password, serta "
+            "aktifkan atau nonaktifkan akun."
+        ),
+        eyebrow="Administrasi",
     )
     _show_flash()
 
@@ -234,26 +263,82 @@ def render_accounts_admin_page(
     )
 
     jumlah_aktif = sum(1 for item in accounts if item.is_active)
-    kolom_total, kolom_aktif, kolom_nonaktif = st.columns(3)
-    kolom_total.metric("Total Akun", len(accounts))
-    kolom_aktif.metric("Akun Aktif", jumlah_aktif)
-    kolom_nonaktif.metric("Akun Nonaktif", len(accounts) - jumlah_aktif)
+    jumlah_admin = sum(1 for item in accounts if item.get_role() == "admin")
+    jumlah_dokter = sum(1 for item in accounts if item.get_role() == "dokter")
+    jumlah_pasien = sum(1 for item in accounts if item.get_role() == "pasien")
+
+    kpi_cards(
+        [
+            {
+                "label": "Total Akun",
+                "value": len(accounts),
+                "icon": "users",
+                "tone": "teal",
+                "hint": "Seluruh pengguna",
+            },
+            {
+                "label": "Akun Aktif",
+                "value": jumlah_aktif,
+                "icon": "shield",
+                "tone": "blue",
+                "hint": "Dapat login",
+            },
+            {
+                "label": "Admin / Dokter",
+                "value": jumlah_admin + jumlah_dokter,
+                "icon": "key",
+                "tone": "amber",
+                "hint": "Akun pengelola",
+            },
+            {
+                "label": "Akun Pasien",
+                "value": jumlah_pasien,
+                "icon": "user",
+                "tone": "violet",
+                "hint": "Registrasi mandiri",
+            },
+        ]
+    )
 
     tab_daftar, tab_reset, tab_status = st.tabs(
         ["Daftar Akun", "Reset Password", "Aktivasi Akun"]
     )
 
     with tab_daftar:
-        _render_account_list(accounts)
+        with st.container(key="kxcard_accounts_list"):
+            section_title(
+                "Daftar Akun",
+                f"{jumlah_aktif} aktif • {len(accounts) - jumlah_aktif} "
+                "nonaktif",
+            )
+            _render_account_list(accounts)
 
     with tab_reset:
         if not accounts:
-            st.info("Belum ada akun yang dapat direset passwordnya.")
+            empty_state(
+                "lock",
+                "Belum ada akun yang dapat direset passwordnya",
+                "Tambahkan akun terlebih dahulu.",
+            )
         else:
-            _render_reset_password(auth_service, accounts)
+            with st.container(key="kxcard_accounts_reset"):
+                section_title(
+                    "Reset Password",
+                    "Password baru langsung berlaku",
+                )
+                _render_reset_password(auth_service, accounts)
 
     with tab_status:
         if not accounts:
-            st.info("Belum ada akun yang dapat diaktifkan/dinonaktifkan.")
+            empty_state(
+                "shield",
+                "Belum ada akun yang dapat diaktifkan/dinonaktifkan",
+                "Tambahkan akun terlebih dahulu.",
+            )
         else:
-            _render_activation(account, auth_service, accounts)
+            with st.container(key="kxcard_accounts_status"):
+                section_title(
+                    "Aktivasi / Nonaktivasi Akun",
+                    "Kontrol akses login pengguna",
+                )
+                _render_activation(account, auth_service, accounts)

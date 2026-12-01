@@ -18,22 +18,42 @@ from ui import (
     render_patient_dashboard,
     render_patients_page,
 )
+from ui.theme import footer, inject_theme, sidebar_brand, sidebar_user
+
+_MENU_ICONS = {
+    "Dashboard": ":material/dashboard:",
+    "Manajemen Pasien": ":material/groups:",
+    "Manajemen Dokter": ":material/medical_services:",
+    "Janji & Pemeriksaan": ":material/calendar_month:",
+    "Janji Saya": ":material/calendar_month:",
+    "Pemeriksaan": ":material/medical_services:",
+    "Riwayat Kunjungan": ":material/description:",
+    "Riwayat Pasien": ":material/description:",
+    "Manajemen Akun": ":material/key:",
+    "Akun Saya": ":material/person:",
+}
 
 
 def render_sidebar(account: Account) -> str:
     """Menampilkan identitas pengguna dan menu sesuai role."""
-    st.sidebar.title("🏥 Manajemen Klinik")
-    st.sidebar.markdown(f"**{account.nama}**")
-    st.sidebar.caption(f"{account.get_role_label()} • @{account.username}")
+    sidebar_brand()
+    sidebar_user(account.nama, account.get_role_label(), account.username)
     st.sidebar.divider()
 
-    menu = st.sidebar.radio("Navigasi", account.get_menu_items())
+    menu = st.sidebar.radio(
+        "Navigasi",
+        account.get_menu_items(),
+        format_func=lambda item: f"{_MENU_ICONS.get(item, '•')}  {item}",
+        label_visibility="collapsed",
+        width="stretch",
+    )
 
     st.sidebar.divider()
-    if st.sidebar.button("Logout", width="stretch"):
+    if st.sidebar.button("Keluar", width="stretch", icon=":material/logout:"):
         logout()
         st.rerun()
 
+    st.sidebar.caption("Versi demo • Data tersimpan lokal")
     return menu
 
 
@@ -81,7 +101,9 @@ def main() -> None:
         page_title="Sistem Manajemen Klinik",
         page_icon="🏥",
         layout="wide",
+        initial_sidebar_state="expanded",
     )
+    inject_theme()
 
     # Inisialisasi database saat aplikasi dijalankan
     init_db()
@@ -99,6 +121,7 @@ def main() -> None:
 
     menu = render_sidebar(account)
     render_page(menu, account, repo, auth_service)
+    footer()
 
 
 if __name__ == "__main__":

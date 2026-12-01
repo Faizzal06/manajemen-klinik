@@ -5,6 +5,16 @@ import streamlit as st
 from database import ClinicRepository
 from exceptions import UnauthorizedActionError
 from models import DoctorAccount
+from ui.theme import (
+    appointment_cards,
+    empty_state,
+    format_hari_tanggal,
+    kpi_cards,
+    page_header,
+    profile_card,
+    section_title,
+    timeline,
+)
 
 _FLASH_KEY = "doctor_portal_flash"
 
@@ -58,15 +68,52 @@ def _appointment_rows(appointments: list) -> list[dict]:
     ]
 
 
-def render_doctor_dashboard(repo: ClinicRepository, account: DoctorAccount) -> None:
-    st.header(f"🏠 Dashboard Dokter — {account.nama}")
+def _appointment_card(appointment) -> dict:
+    patient = getattr(appointment, "patient", None)
+    no_rm = patient.no_rm if patient is not None else "-"
+    return {
+        "tanggal": appointment.tanggal,
+        "waktu": appointment.waktu,
+        "judul": _patient_name(appointment),
+        "subjudul": "Pemeriksaan pasien",
+        "status": appointment.status,
+        "catatan": appointment.keluhan or "Tanpa keluhan",
+        "meta": [f"No. RM {no_rm}"],
+    }
+
+
+def _timeline_item(appointment) -> dict:
+    return {
+        "tanggal": (
+            f"{format_hari_tanggal(appointment.tanggal)} • "
+            f"{appointment.waktu}"
+        ),
+        "judul": _patient_name(appointment),
+        "subjudul": appointment.diagnosis or "Pemeriksaan selesai",
+        "status": appointment.status,
+        "baris": [
+            ("Keluhan", appointment.keluhan or "-"),
+            ("Diagnosis", appointment.diagnosis or "-"),
+            ("Tindakan", appointment.tindakan or "-"),
+        ],
+    }
+
+
+def render_doctor_dashboard(
+    repo: ClinicRepository, account: DoctorAccount
+) -> None:
+    page_header(
+        "🏠",
+        f"Dashboard Dokter — {account.nama}",
+        subtitle="Ringkasan antrean dan aktivitas pemeriksaan Anda.",
+        eyebrow="Portal Dokter",
+    )
 
     try:
         dokter = repo.get_doctor_by_id(account.doctor_id)
     except Exception as exc:
         st.warning(f"Data profil dokter belum dapat dimuat: {exc}")
-    else:
-        st.caption(dokter.get_info())
+        dokter = None
 
     appointments = _load_appointments(repo, account.doctor_id)
     hari_ini = date.today().isoformat()
@@ -74,46 +121,118 @@ def render_doctor_dashboard(repo: ClinicRepository, account: DoctorAccount) -> N
         [
             appointment
             for appointment in appointments
-            if appointment.tanggal == hari_ini and appointment.status != "Dibatalkan"
+            if appointment.tanggal == hari_ini
+            and appointment.status != "Dibatalkan"
         ],
         key=_sort_key,
     )
-    menunggu = [
-        appointment for appointment in appointments if appointment.status == "Terjadwal"
-    ]
+    menunggu = sorted(
+        [
+            appointment
+            for appointment in appointments
+            if appointment.status == "Terjadwal"
+        ],
+        key=_sort_key,
+    )
     selesai = [
-        appointment for appointment in appointments if appointment.status == "Selesai"
+        appointment
+        for appointment in appointments
+        if appointment.status == "Selesai"
     ]
 
-    kolom_hari_ini, kolom_menunggu, kolom_selesai = st.columns(3)
-    kolom_hari_ini.metric("Janji Hari Ini", len(janji_hari_ini))
-    kolom_menunggu.metric("Menunggu Pemeriksaan", len(menunggu))
-    kolom_selesai.metric("Pemeriksaan Selesai", len(selesai))
+    kpi_cards(
+        [
+            {
+                "label": "Janji Hari Ini",
+                "value": len(janji_hari_ini),
+                "icon": "calendar-check",
+                "tone": "teal",
+                "hint": "Tidak termasuk batal",
+            },
+            {
+                "label": "Menunggu Periksa",
+                "value": len(menunggu),
+                "icon": "clock",
+                "tone": "amber",
+                "hint": "Status Terjadwal",
+            },
+            {
+                "label": "Pemeriksaan Selesai",
+                "value": len(selesai),
+                "icon": "check-circle",
+                "tone": "blue",
+                "hint": "Total riwayat Anda",
+            },
+        ]
+    )
 
-    st.subheader("Jadwal Hari Ini")
-    if not janji_hari_ini:
-        st.info("Tidak ada janji pemeriksaan pada hari ini.")
-    else:
-        st.dataframe(
-            _appointment_rows(janji_hari_ini),
-            width="stretch",
-            hide_index=True,
+    if dokter is not None:
+        profile_card(
+            dokter.nama,
+            subtitle=f"Spesialisasi {dokter.spesialisasi}",
+            chips=[dokter.spesialisasi],
+            fields=[
+                ("Jadwal praktik", dokter.jadwal_praktik),
+                ("No. telepon", dokter.no_telepon or "-"),
+                ("Alamat", dokter.alamat or "-"),
+            ],
         )
+        st.write("")
+
+    with st.container(key="kxcard_doctor_today"):
+        section_title(
+            "Jadwal Hari Ini",
+            f"{len(janji_hari_ini)} janji tercatat",
+        )
+        if not janji_hari_ini:
+            empty_state(
+                "calendar",
+                "Tidak ada janji pemeriksaan hari ini",
+                "Antrean pasien untuk hari ini akan tampil di sini.",
+            )
+        else:
+            appointment_cards(
+                [_appointment_card(janji) for janji in janji_hari_ini]
+            )
+
+    with st.container(key="kxcard_doctor_queue"):
+        section_title(
+            "Antrean Menunggu",
+            "Diurutkan dari jadwal terdekat",
+        )
+        if not menunggu:
+            empty_state(
+                "check-circle",
+                "Tidak ada antrean menunggu",
+                "Semua janji sudah selesai atau dibatalkan.",
+            )
+        else:
+            appointment_cards(
+                [_appointment_card(janji) for janji in menunggu[:6]]
+            )
 
 
 def render_doctor_appointments_page(
     repo: ClinicRepository, account: DoctorAccount
 ) -> None:
-    st.header("🗓️ Janji Saya")
-    st.caption(
-        "Daftar janji yang ditangani oleh dokter yang sedang login. "
-        "Gunakan menu Pemeriksaan untuk mengisi hasil pemeriksaan."
+    page_header(
+        "📅",
+        "Janji Saya",
+        subtitle=(
+            "Daftar janji yang ditangani oleh dokter yang sedang login. "
+            "Gunakan menu Pemeriksaan untuk mengisi hasil pemeriksaan."
+        ),
+        eyebrow="Portal Dokter",
     )
     _show_flash()
 
     appointments = _load_appointments(repo, account.doctor_id)
     if not appointments:
-        st.info("Belum ada janji untuk dokter ini.")
+        empty_state(
+            "calendar",
+            "Belum ada janji untuk dokter ini",
+            "Janji yang dibuat pasien atau admin akan tampil di sini.",
+        )
         return
 
     appointments = sorted(appointments, key=_sort_key)
@@ -122,66 +241,87 @@ def render_doctor_appointments_page(
     )
     daftar_status = ["Semua", "Terjadwal", "Selesai", "Dibatalkan"]
 
-    kolom_tanggal, kolom_status = st.columns(2)
-    filter_tanggal = kolom_tanggal.selectbox("Filter tanggal", daftar_tanggal)
-    filter_status = kolom_status.selectbox("Filter status", daftar_status)
+    with st.container(key="kxcard_doctor_appts"):
+        section_title(
+            "Daftar Janji",
+            "Filter berdasarkan tanggal dan status",
+        )
+        kolom_tanggal, kolom_status, kolom_info = st.columns([1, 1, 1.1])
+        filter_tanggal = kolom_tanggal.selectbox(
+            "Filter tanggal", daftar_tanggal
+        )
+        filter_status = kolom_status.selectbox("Filter status", daftar_status)
 
-    hasil_filter = [
-        appointment
-        for appointment in appointments
-        if (filter_tanggal == "Semua" or appointment.tanggal == filter_tanggal)
-        and (filter_status == "Semua" or appointment.status == filter_status)
-    ]
+        hasil_filter = [
+            appointment
+            for appointment in appointments
+            if (
+                filter_tanggal == "Semua"
+                or appointment.tanggal == filter_tanggal
+            )
+            and (
+                filter_status == "Semua"
+                or appointment.status == filter_status
+            )
+        ]
 
-    if not hasil_filter:
-        st.info("Tidak ada janji yang sesuai dengan filter.")
-        return
+        if not hasil_filter:
+            empty_state(
+                "search",
+                "Tidak ada janji yang sesuai filter",
+                "Ubah tanggal atau status untuk melihat janji lainnya.",
+            )
+            return
 
-    st.dataframe(
-        _appointment_rows(hasil_filter),
-        width="stretch",
-        hide_index=True,
-    )
-
-    st.subheader("Detail Janji")
-    opsi_janji = {appointment.id: appointment for appointment in hasil_filter}
-    pilihan_id = st.selectbox(
-        "Pilih janji",
-        options=list(opsi_janji),
-        format_func=lambda appointment_id: _format_appointment_label(
-            opsi_janji[appointment_id]
-        ),
-        key="doctor_appointment_detail",
-    )
-    pilihan = opsi_janji[pilihan_id]
-
-    with st.container():
-        st.markdown(
-            f"**Pasien:** {_patient_name(pilihan)}  \n"
-            f"**Jadwal:** {pilihan.tanggal} pukul {pilihan.waktu}  \n"
-            f"**Status:** {pilihan.status}  \n"
-            f"**Keluhan:** {pilihan.keluhan or '-'}  \n"
-            f"**Diagnosis:** {pilihan.diagnosis or '-'}  \n"
-            f"**Tindakan:** {pilihan.tindakan or '-'}"
+        kolom_info.caption(
+            f"Menampilkan {len(hasil_filter)} dari {len(appointments)} janji."
+        )
+        st.dataframe(
+            _appointment_rows(hasil_filter),
+            width="stretch",
+            hide_index=True,
         )
 
-    if pilihan.status != "Terjadwal":
-        st.caption(
-            "Hanya janji berstatus Terjadwal yang dapat diperiksa atau "
-            "dibatalkan."
+    with st.container(key="kxcard_doctor_detail"):
+        section_title("Detail Janji", "Pilih janji untuk melihat detail")
+        opsi_janji = {
+            appointment.id: appointment for appointment in hasil_filter
+        }
+        pilihan_id = st.selectbox(
+            "Pilih janji",
+            options=list(opsi_janji),
+            format_func=lambda appointment_id: _format_appointment_label(
+                opsi_janji[appointment_id]
+            ),
+            key="doctor_appointment_detail",
         )
-        return
+        pilihan = opsi_janji[pilihan_id]
+        appointment_cards([_appointment_card(pilihan)])
 
-    if st.button(
-        "Pilih untuk Pemeriksaan",
-        type="primary",
-        key=f"doctor_select_exam_{pilihan.id}",
-    ):
-        st.session_state["selected_appointment_id"] = pilihan.id
-        st.success(
-            "Janji dipilih. Buka menu **Pemeriksaan** untuk mengisi diagnosis "
-            "dan tindakan."
-        )
+        if pilihan.diagnosis or pilihan.tindakan:
+            st.caption(
+                f"Diagnosis: {pilihan.diagnosis or '-'} • "
+                f"Tindakan: {pilihan.tindakan or '-'}"
+            )
+
+        if pilihan.status != "Terjadwal":
+            st.caption(
+                "Hanya janji berstatus Terjadwal yang dapat diperiksa atau "
+                "dibatalkan."
+            )
+            return
+
+        if st.button(
+            "Pilih untuk Pemeriksaan",
+            type="primary",
+            key=f"doctor_select_exam_{pilihan.id}",
+            width="stretch",
+        ):
+            st.session_state["selected_appointment_id"] = pilihan.id
+            st.success(
+                "Janji dipilih. Buka menu **Pemeriksaan** untuk mengisi "
+                "diagnosis dan tindakan."
+            )
 
     with st.expander("Batalkan janji"):
         st.warning("Janji yang dibatalkan tidak dapat dikembalikan.")
@@ -193,6 +333,7 @@ def render_doctor_appointments_page(
             "Batalkan Janji",
             disabled=not konfirmasi,
             key=f"doctor_cancel_{pilihan.id}",
+            width="stretch",
         ):
             try:
                 repo.cancel_appointment(pilihan.id)
@@ -207,13 +348,24 @@ def render_doctor_appointments_page(
                 st.rerun()
 
 
-def render_doctor_history_page(repo: ClinicRepository, account: DoctorAccount) -> None:
-    st.header("📋 Riwayat Pasien")
-    st.caption("Riwayat pemeriksaan pasien yang pernah ditangani oleh dokter ini.")
+def render_doctor_history_page(
+    repo: ClinicRepository, account: DoctorAccount
+) -> None:
+    page_header(
+        "📋",
+        "Riwayat Pasien",
+        subtitle=(
+            "Riwayat pemeriksaan pasien yang pernah ditangani oleh dokter "
+            "ini."
+        ),
+        eyebrow="Portal Dokter",
+    )
 
     appointments = _load_appointments(repo, account.doctor_id)
     riwayat_selesai = [
-        appointment for appointment in appointments if appointment.status == "Selesai"
+        appointment
+        for appointment in appointments
+        if appointment.status == "Selesai"
     ]
 
     pasien_unik: dict[int, object] = {}
@@ -223,42 +375,94 @@ def render_doctor_history_page(repo: ClinicRepository, account: DoctorAccount) -
             pasien_unik[patient.id] = patient
 
     if not pasien_unik:
-        st.info("Belum ada pasien dengan pemeriksaan selesai.")
+        empty_state(
+            "file-text",
+            "Belum ada pasien dengan pemeriksaan selesai",
+            "Riwayat akan muncul setelah Anda menyimpan hasil pemeriksaan.",
+        )
         return
 
-    pilihan_id = st.selectbox(
-        "Pilih pasien",
-        options=list(pasien_unik),
-        format_func=lambda patient_id: (
-            f"{pasien_unik[patient_id].nama} ({pasien_unik[patient_id].no_rm})"
-        ),
-        key="doctor_history_patient",
-    )
-    pilihan_pasien = pasien_unik[pilihan_id]
-
-    riwayat_pasien = sorted(
+    kpi_cards(
         [
-            appointment
-            for appointment in riwayat_selesai
-            if getattr(appointment, "patient", None) is not None
-            and appointment.patient.id == pilihan_pasien.id
-        ],
-        key=_sort_key,
-        reverse=True,
+            {
+                "label": "Pasien Ditangani",
+                "value": len(pasien_unik),
+                "icon": "users",
+                "tone": "teal",
+                "hint": "Pasien unik",
+            },
+            {
+                "label": "Pemeriksaan Selesai",
+                "value": len(riwayat_selesai),
+                "icon": "check-circle",
+                "tone": "blue",
+                "hint": "Total kunjungan",
+            },
+        ]
     )
 
-    st.dataframe(
-        _appointment_rows(riwayat_pasien),
-        width="stretch",
-        hide_index=True,
-    )
+    with st.container(key="kxcard_doctor_history"):
+        section_title(
+            "Riwayat Pasien",
+            "Pilih pasien untuk melihat seluruh kunjungannya",
+        )
+        pilihan_id = st.selectbox(
+            "Pilih pasien",
+            options=list(pasien_unik),
+            format_func=lambda patient_id: (
+                f"{pasien_unik[patient_id].nama} "
+                f"({pasien_unik[patient_id].no_rm})"
+            ),
+            key="doctor_history_patient",
+        )
+        pilihan_pasien = pasien_unik[pilihan_id]
+
+        riwayat_pasien = sorted(
+            [
+                appointment
+                for appointment in riwayat_selesai
+                if getattr(appointment, "patient", None) is not None
+                and appointment.patient.id == pilihan_pasien.id
+            ],
+            key=_sort_key,
+            reverse=True,
+        )
+
+        profile_card(
+            pilihan_pasien.nama,
+            subtitle=f"Nomor rekam medis {pilihan_pasien.no_rm}",
+            chips=[
+                f"{pilihan_pasien.hitung_umur()} tahun",
+                pilihan_pasien.jenis_kelamin,
+                f"{len(riwayat_pasien)} kunjungan",
+            ],
+            fields=[
+                (
+                    "Kunjungan terakhir",
+                    format_hari_tanggal(riwayat_pasien[0].tanggal),
+                ),
+                ("No. telepon", pilihan_pasien.no_telepon or "-"),
+                ("Alamat", pilihan_pasien.alamat or "-"),
+            ],
+        )
+        st.write("")
+        timeline(
+            [_timeline_item(appointment) for appointment in riwayat_pasien]
+        )
 
 
-def render_examination_page(repo: ClinicRepository, account: DoctorAccount) -> None:
-    st.header("🩺 Pemeriksaan")
-    st.caption(
-        "Pilih janji milik Anda yang masih berstatus Terjadwal, lalu isi "
-        "diagnosis dan tindakan. Status janji akan berubah menjadi Selesai."
+def render_examination_page(
+    repo: ClinicRepository, account: DoctorAccount
+) -> None:
+    page_header(
+        "🩺",
+        "Pemeriksaan",
+        subtitle=(
+            "Pilih janji milik Anda yang masih berstatus Terjadwal, lalu isi "
+            "diagnosis dan tindakan. Status janji akan berubah menjadi "
+            "Selesai."
+        ),
+        eyebrow="Portal Dokter",
     )
     _show_flash()
 
@@ -277,48 +481,67 @@ def render_examination_page(repo: ClinicRepository, account: DoctorAccount) -> N
         key=_sort_key,
     )
     if not terjadwal:
-        st.info(
-            "Tidak ada janji berstatus Terjadwal yang dapat diperiksa saat ini."
+        empty_state(
+            "check-circle",
+            "Tidak ada janji yang dapat diperiksa",
+            "Semua janji sudah selesai atau tidak ada janji berstatus "
+            "Terjadwal saat ini.",
         )
         return
 
     opsi_janji = {appointment.id: appointment for appointment in terjadwal}
     daftar_id = list(opsi_janji)
     selected_id = st.session_state.get("selected_appointment_id")
-    default_index = daftar_id.index(selected_id) if selected_id in daftar_id else 0
-
-    pilihan_id = st.selectbox(
-        "Pilih janji",
-        options=daftar_id,
-        index=default_index,
-        format_func=lambda appointment_id: _format_appointment_label(
-            opsi_janji[appointment_id]
-        ),
-        key="examination_appointment_select",
-    )
-    pilihan = opsi_janji[pilihan_id]
-
-    st.markdown(
-        f"**Pasien:** {_patient_name(pilihan)} "
-        f"({pilihan.patient.no_rm})  \n"
-        f"**Jadwal:** {pilihan.tanggal} pukul {pilihan.waktu}  \n"
-        f"**Keluhan:** {pilihan.keluhan or '-'}"
+    default_index = (
+        daftar_id.index(selected_id) if selected_id in daftar_id else 0
     )
 
-    with st.form(f"form_pemeriksaan_dokter_{pilihan.id}"):
-        diagnosis = st.text_area(
-            "Diagnosis *",
-            height=100,
-            key=f"examination_diagnosis_{pilihan.id}",
+    with st.container(key="kxcard_examination"):
+        section_title(
+            "Formulir Pemeriksaan",
+            "Diagnosis dan tindakan wajib diisi",
         )
-        tindakan = st.text_area(
-            "Tindakan *",
-            height=100,
-            key=f"examination_tindakan_{pilihan.id}",
+        pilihan_id = st.selectbox(
+            "Pilih janji",
+            options=daftar_id,
+            index=default_index,
+            format_func=lambda appointment_id: _format_appointment_label(
+                opsi_janji[appointment_id]
+            ),
+            key="examination_appointment_select",
         )
-        submitted = st.form_submit_button(
-            "Simpan Hasil Pemeriksaan", type="primary"
+        pilihan = opsi_janji[pilihan_id]
+
+        profile_card(
+            _patient_name(pilihan),
+            subtitle=(
+                f"No. rekam medis {pilihan.patient.no_rm} • "
+                f"{pilihan.tanggal} pukul {pilihan.waktu}"
+            ),
+            chips=[pilihan.status, pilihan.doctor.spesialisasi],
+            fields=[
+                ("Dokter", pilihan.doctor.nama),
+                ("Keluhan", pilihan.keluhan or "-"),
+            ],
         )
+        st.write("")
+
+        with st.form(f"form_pemeriksaan_dokter_{pilihan.id}"):
+            diagnosis = st.text_area(
+                "Diagnosis *",
+                height=100,
+                key=f"examination_diagnosis_{pilihan.id}",
+            )
+            tindakan = st.text_area(
+                "Tindakan *",
+                height=100,
+                key=f"examination_tindakan_{pilihan.id}",
+            )
+            submitted = st.form_submit_button(
+                "Simpan Hasil Pemeriksaan",
+                type="primary",
+                width="stretch",
+            )
 
     if not submitted:
         return

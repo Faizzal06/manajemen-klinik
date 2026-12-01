@@ -1,33 +1,18 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import streamlit as st
 
 from database import ClinicRepository
 from models import Appointment
-
-_NAMA_BULAN = (
-    "Januari",
-    "Februari",
-    "Maret",
-    "April",
-    "Mei",
-    "Juni",
-    "Juli",
-    "Agustus",
-    "September",
-    "Oktober",
-    "November",
-    "Desember",
+from ui.theme import (
+    appointment_cards,
+    empty_state,
+    format_hari_tanggal,
+    kpi_cards,
+    mini_bars,
+    page_header,
+    section_title,
 )
-
-
-def _format_tanggal(tanggal_iso: str) -> str:
-    """Mengubah tanggal ISO menjadi format Indonesia yang mudah dibaca."""
-    try:
-        tanggal = date.fromisoformat(tanggal_iso)
-    except (TypeError, ValueError):
-        return tanggal_iso or "-"
-    return f"{tanggal.day} {_NAMA_BULAN[tanggal.month - 1]} {tanggal.year}"
 
 
 def _belum_lewat(appointment: Appointment) -> bool:
@@ -41,27 +26,37 @@ def _belum_lewat(appointment: Appointment) -> bool:
     return jadwal >= datetime.now()
 
 
-def _appointment_rows(appointments: list[Appointment]) -> list[dict]:
-    return [
-        {
-            "Tanggal": _format_tanggal(appointment.tanggal),
-            "Waktu": appointment.waktu,
-            "Pasien": appointment.patient.nama,
-            "No. RM": appointment.patient.no_rm,
-            "Dokter": appointment.doctor.nama,
-            "Spesialisasi": appointment.doctor.spesialisasi,
-            "Keluhan": appointment.keluhan or "-",
-            "Status": appointment.status,
-        }
-        for appointment in appointments
-    ]
+def _card_item(appointment: Appointment) -> dict:
+    return {
+        "tanggal": appointment.tanggal,
+        "waktu": appointment.waktu,
+        "judul": appointment.patient.nama,
+        "subjudul": (
+            f"{appointment.doctor.nama} — {appointment.doctor.spesialisasi}"
+        ),
+        "status": appointment.status,
+        "catatan": appointment.keluhan or "Tanpa keluhan",
+        "meta": [f"No. RM {appointment.patient.no_rm}"],
+    }
+
+
+_NAMA_HARI_PENDEK = ("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
+
+
+def _hari_label(tanggal: date) -> str:
+    return f"{_NAMA_HARI_PENDEK[tanggal.weekday()]} {tanggal.day}"
 
 
 def render_dashboard(repo: ClinicRepository) -> None:
     """Dashboard ringkasan klinik untuk role Admin/Petugas."""
-    st.header("📊 Dashboard Klinik")
-    st.caption(
-        f"Ringkasan operasional klinik per {_format_tanggal(date.today().isoformat())}."
+    page_header(
+        "📊",
+        "Dashboard Klinik",
+        subtitle=(
+            "Ringkasan operasional klinik per "
+            f"{format_hari_tanggal(date.today().isoformat())}."
+        ),
+        eyebrow="Ringkasan Klinik",
     )
 
     try:
@@ -96,32 +91,99 @@ def render_dashboard(repo: ClinicRepository) -> None:
             appointment.waktu,
             appointment.id,
         ),
-    )[:10]
+    )[:8]
 
-    kolom_pasien, kolom_dokter, kolom_aktif, kolom_hari_ini = st.columns(4)
-    kolom_pasien.metric("Total Pasien", total_pasien)
-    kolom_dokter.metric("Total Dokter", total_dokter)
-    kolom_aktif.metric("Janji Aktif", janji_aktif)
-    kolom_hari_ini.metric("Janji Hari Ini", len(janji_hari_ini))
+    kpi_cards(
+        [
+            {
+                "label": "Total Pasien",
+                "value": total_pasien,
+                "icon": "users",
+                "tone": "teal",
+                "hint": "Terdaftar di rekam medis",
+            },
+            {
+                "label": "Total Dokter",
+                "value": total_dokter,
+                "icon": "stethoscope",
+                "tone": "blue",
+                "hint": "Aktif melayani",
+            },
+            {
+                "label": "Janji Aktif",
+                "value": janji_aktif,
+                "icon": "calendar",
+                "tone": "amber",
+                "hint": "Berstatus Terjadwal",
+            },
+            {
+                "label": "Janji Hari Ini",
+                "value": len(janji_hari_ini),
+                "icon": "calendar-check",
+                "tone": "violet",
+                "hint": "Tidak termasuk yang dibatalkan",
+            },
+        ]
+    )
 
-    st.divider()
+    kolom_jadwal, kolom_tren = st.columns([1.85, 1], gap="medium")
 
-    st.subheader("🗓️ Jadwal Hari Ini")
-    if not janji_hari_ini:
-        st.info("Tidak ada janji pemeriksaan pada hari ini.")
-    else:
-        st.dataframe(
-            _appointment_rows(janji_hari_ini),
-            width="stretch",
-            hide_index=True,
+    with kolom_jadwal:
+        with st.container(key="kxcard_today"):
+            section_title(
+                "Jadwal Hari Ini",
+                f"{len(janji_hari_ini)} janji tercatat",
+            )
+            if not janji_hari_ini:
+                empty_state(
+                    "calendar",
+                    "Tidak ada janji hari ini",
+                    "Jadwal pemeriksaan yang dibuat untuk hari ini akan "
+                    "muncul di sini.",
+                )
+            else:
+                appointment_cards(
+                    [_card_item(janji) for janji in janji_hari_ini]
+                )
+
+    with kolom_tren:
+        with st.container(key="kxcard_trend"):
+            section_title("Tren 7 Hari", "janji ke depan")
+            mulai = date.today()
+            tanggal_tren = [
+                mulai + timedelta(days=offset) for offset in range(7)
+            ]
+            jumlah_tren = [
+                sum(
+                    1
+                    for appointment in appointments
+                    if appointment.tanggal == tanggal.isoformat()
+                    and appointment.status != "Dibatalkan"
+                )
+                for tanggal in tanggal_tren
+            ]
+            mini_bars(
+                [_hari_label(tanggal) for tanggal in tanggal_tren],
+                jumlah_tren,
+            )
+            st.caption(
+                "Termasuk janji Terjadwal dan Selesai pada tujuh hari "
+                "mendatang."
+            )
+
+    with st.container(key="kxcard_upcoming"):
+        section_title(
+            "Janji Terdekat",
+            "Diurutkan berdasarkan tanggal dan waktu",
         )
-
-    st.subheader("⏭️ Janji Terdekat")
-    if not janji_terdekat:
-        st.info("Belum ada janji aktif yang akan datang.")
-    else:
-        st.dataframe(
-            _appointment_rows(janji_terdekat),
-            width="stretch",
-            hide_index=True,
-        )
+        if not janji_terdekat:
+            empty_state(
+                "calendar-check",
+                "Belum ada janji aktif yang akan datang",
+                "Janji baru dari pasien atau admin akan tampil di sini "
+                "secara otomatis.",
+            )
+        else:
+            appointment_cards(
+                [_card_item(appointment) for appointment in janji_terdekat]
+            )

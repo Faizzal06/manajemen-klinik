@@ -3,6 +3,14 @@ import streamlit as st
 from auth import AuthService
 from database import ClinicRepository
 from models import Doctor
+from ui.theme import (
+    doctor_cards,
+    empty_state,
+    kpi_cards,
+    page_header,
+    profile_card,
+    section_title,
+)
 
 _FLASH_KEY = "doctors_flash"
 
@@ -37,7 +45,9 @@ def _render_add_form(repo: ClinicRepository) -> None:
         jadwal_praktik = st.text_input(
             "Jadwal praktik *", placeholder="Senin - Jumat, 08.00 - 12.00"
         )
-        submitted = st.form_submit_button("Simpan Dokter", type="primary")
+        submitted = st.form_submit_button(
+            "Simpan Dokter", type="primary", width="stretch"
+        )
 
     if not submitted:
         return
@@ -71,6 +81,18 @@ def _render_edit_and_delete(
     )
     pilihan = opsi_dokter[pilihan_id]
 
+    profile_card(
+        pilihan.nama,
+        subtitle=f"Spesialisasi {pilihan.spesialisasi}",
+        chips=[pilihan.spesialisasi],
+        fields=[
+            ("Jadwal praktik", pilihan.jadwal_praktik),
+            ("No. telepon", pilihan.no_telepon or "-"),
+            ("Alamat", pilihan.alamat or "-"),
+        ],
+    )
+    st.write("")
+
     with st.form(f"form_edit_dokter_{pilihan.id}"):
         nama = st.text_input("Nama lengkap *", value=pilihan.nama)
         kolom_kiri, kolom_kanan = st.columns(2)
@@ -84,7 +106,9 @@ def _render_edit_and_delete(
         jadwal_praktik = st.text_input(
             "Jadwal praktik *", value=pilihan.jadwal_praktik
         )
-        submitted = st.form_submit_button("Simpan Perubahan", type="primary")
+        submitted = st.form_submit_button(
+            "Simpan Perubahan", type="primary", width="stretch"
+        )
 
     if submitted:
         try:
@@ -143,12 +167,25 @@ def _render_doctor_account_form(
     )
     pilihan = opsi_dokter[pilihan_id]
 
+    profile_card(
+        pilihan.nama,
+        subtitle=f"{pilihan.spesialisasi} • {pilihan.jadwal_praktik}",
+        chips=[pilihan.spesialisasi],
+        fields=[
+            ("No. telepon", pilihan.no_telepon or "-"),
+            ("Alamat", pilihan.alamat or "-"),
+        ],
+    )
+    st.write("")
+
     with st.form("form_akun_dokter", clear_on_submit=True):
         username = st.text_input("Username *", placeholder="3-30 karakter")
         password = st.text_input(
             "Password awal *", type="password", placeholder="Minimal 8 karakter"
         )
-        submitted = st.form_submit_button("Buat Akun Login", type="primary")
+        submitted = st.form_submit_button(
+            "Buat Akun Login", type="primary", width="stretch"
+        )
 
     if not submitted:
         return
@@ -162,11 +199,55 @@ def _render_doctor_account_form(
         st.rerun()
 
 
+def _render_doctor_list(doctors: list[Doctor]) -> None:
+    keyword = st.text_input(
+        "Cari nama atau spesialisasi",
+        key="doctor_search",
+        placeholder="Contoh: Anak atau dr. Budi",
+    ).strip().lower()
+    hasil = [
+        dokter
+        for dokter in doctors
+        if not keyword
+        or keyword in dokter.nama.lower()
+        or keyword in dokter.spesialisasi.lower()
+    ]
+
+    if not hasil:
+        empty_state(
+            "stethoscope",
+            "Tidak ada dokter yang cocok",
+            "Coba kata kunci lain atau tambahkan dokter baru melalui tab "
+            "Tambah Dokter.",
+        )
+        return
+
+    st.caption(f"Menampilkan {len(hasil)} dari {len(doctors)} dokter.")
+    doctor_cards(
+        [
+            {
+                "nama": dokter.nama,
+                "spesialisasi": dokter.spesialisasi,
+                "jadwal": dokter.jadwal_praktik,
+                "telepon": dokter.no_telepon or "-",
+                "alamat": dokter.alamat or "-",
+            }
+            for dokter in hasil
+        ]
+    )
+
+
 def render_doctors_page(
     repo: ClinicRepository, auth_service: AuthService
 ) -> None:
-    st.header("🩺 Manajemen Dokter")
-    st.caption("Kelola data dokter, jadwal praktik, dan akun login dokter.")
+    page_header(
+        "🩺",
+        "Manajemen Dokter",
+        subtitle=(
+            "Kelola data dokter, jadwal praktik, dan akun login dokter."
+        ),
+        eyebrow="Data Master",
+    )
     _show_flash()
 
     try:
@@ -175,10 +256,30 @@ def render_doctors_page(
         _show_error("memuat daftar dokter", exc)
         return
 
-    kolom_total, kolom_spesialisasi = st.columns(2)
-    kolom_total.metric("Total Dokter", len(doctors))
-    kolom_spesialisasi.metric(
-        "Spesialisasi", len({dokter.spesialisasi for dokter in doctors})
+    kpi_cards(
+        [
+            {
+                "label": "Total Dokter",
+                "value": len(doctors),
+                "icon": "stethoscope",
+                "tone": "teal",
+                "hint": "Terdaftar di klinik",
+            },
+            {
+                "label": "Spesialisasi",
+                "value": len({dokter.spesialisasi for dokter in doctors}),
+                "icon": "shield",
+                "tone": "blue",
+                "hint": "Bidang layanan",
+            },
+            {
+                "label": "Jadwal Praktik",
+                "value": sum(1 for dokter in doctors if dokter.jadwal_praktik),
+                "icon": "calendar",
+                "tone": "amber",
+                "hint": "Dokter dengan jadwal",
+            },
+        ]
     )
 
     tab_daftar, tab_tambah, tab_edit, tab_akun = st.tabs(
@@ -186,35 +287,44 @@ def render_doctors_page(
     )
 
     with tab_daftar:
-        if not doctors:
-            st.info("Belum ada data dokter. Tambahkan dokter melalui tab Tambah Dokter.")
-        else:
-            st.dataframe(
-                [
-                    {
-                        "Nama": dokter.nama,
-                        "Spesialisasi": dokter.spesialisasi,
-                        "Jadwal Praktik": dokter.jadwal_praktik,
-                        "No. Telepon": dokter.no_telepon,
-                        "Alamat": dokter.alamat,
-                    }
-                    for dokter in doctors
-                ],
-                width="stretch",
-                hide_index=True,
-            )
+        with st.container(key="kxcard_doctor_list"):
+            section_title("Tim Dokter", "Klik menu Edit / Hapus untuk ubah data")
+            if not doctors:
+                empty_state(
+                    "stethoscope",
+                    "Belum ada data dokter",
+                    "Tambahkan dokter melalui tab Tambah Dokter.",
+                )
+            else:
+                _render_doctor_list(doctors)
 
     with tab_tambah:
+        section_title(
+            "Tambah Dokter",
+            "Lengkapi spesialisasi dan jadwal praktik",
+        )
         _render_add_form(repo)
 
     with tab_edit:
         if not doctors:
-            st.info("Belum ada data dokter yang dapat diedit.")
+            empty_state(
+                "stethoscope",
+                "Belum ada data dokter yang dapat diedit",
+                "Tambahkan dokter terlebih dahulu.",
+            )
         else:
             _render_edit_and_delete(repo, doctors)
 
     with tab_akun:
         if not doctors:
-            st.info("Tambahkan data dokter terlebih dahulu sebelum membuat akun.")
+            empty_state(
+                "key",
+                "Belum ada dokter",
+                "Tambahkan data dokter terlebih dahulu sebelum membuat akun.",
+            )
         else:
+            section_title(
+                "Akun Login Dokter",
+                "Satu dokter memiliki satu akun",
+            )
             _render_doctor_account_form(auth_service, doctors)

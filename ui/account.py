@@ -3,6 +3,7 @@ import streamlit as st
 from auth import AuthService
 from exceptions import AuthenticationError, InvalidAccountDataError
 from models import Account, DoctorAccount, PatientAccount
+from ui.theme import page_header, profile_card, section_title
 
 _FLASH_KEY = "account_flash"
 
@@ -17,33 +18,30 @@ def _set_flash(message: str) -> None:
     st.session_state[_FLASH_KEY] = message
 
 
-def _render_profile(account: Account) -> None:
-    st.subheader("Profil Singkat")
-
-    kolom_username, kolom_role = st.columns(2)
-    kolom_username.text_input(
-        "Username", value=account.username, disabled=True
-    )
-    kolom_role.text_input(
-        "Role", value=account.get_role_label(), disabled=True
-    )
-
-    kolom_nama, kolom_status = st.columns(2)
-    kolom_nama.text_input("Nama", value=account.nama, disabled=True)
-    kolom_status.text_input(
-        "Status Akun",
-        value="Aktif" if account.is_active else "Nonaktif",
-        disabled=True,
-    )
-
+def _linked_data(account: Account) -> str:
     if isinstance(account, PatientAccount):
-        st.caption(
-            f"Akun ini terhubung ke data pasien dengan ID {account.patient_id}."
-        )
-    elif isinstance(account, DoctorAccount):
-        st.caption(
-            f"Akun ini terhubung ke data dokter dengan ID {account.doctor_id}."
-        )
+        return f"Data pasien ID {account.patient_id}"
+    if isinstance(account, DoctorAccount):
+        return f"Data dokter ID {account.doctor_id}"
+    return "Tidak terhubung ke data pasien/dokter"
+
+
+def _render_profile(account: Account) -> None:
+    section_title("Profil Singkat", "Identitas akun yang sedang login")
+    profile_card(
+        account.nama,
+        subtitle=f"@{account.username}",
+        chips=[
+            account.get_role_label(),
+            "Aktif" if account.is_active else "Nonaktif",
+        ],
+        fields=[
+            ("Username", account.username),
+            ("Role", account.get_role_label()),
+            ("Status akun", "Aktif" if account.is_active else "Nonaktif"),
+            ("Terhubung ke", _linked_data(account)),
+        ],
+    )
 
     with st.expander("Hak akses menu"):
         for menu in account.get_menu_items():
@@ -51,10 +49,12 @@ def _render_profile(account: Account) -> None:
 
 
 def _render_change_password(account: Account, auth_service: AuthService) -> None:
-    st.subheader("Ganti Password")
+    section_title(
+        "Ganti Password",
+        "Password lama tetap diperlukan untuk mengganti password",
+    )
     st.caption(
-        "Password disimpan sebagai hash PBKDF2-HMAC-SHA256 dengan salt acak. "
-        "Password lama tetap diperlukan untuk mengganti password."
+        "Password disimpan sebagai hash PBKDF2-HMAC-SHA256 dengan salt acak."
     )
 
     with st.form("form_ganti_password", clear_on_submit=True):
@@ -69,7 +69,7 @@ def _render_change_password(account: Account, auth_service: AuthService) -> None
             "Konfirmasi password baru *", type="password"
         )
         submitted = st.form_submit_button(
-            "Simpan Password Baru", type="primary"
+            "Simpan Password Baru", type="primary", width="stretch"
         )
 
     if not submitted:
@@ -104,9 +104,16 @@ def _render_change_password(account: Account, auth_service: AuthService) -> None
 
 
 def render_account_page(account: Account, auth_service: AuthService) -> None:
-    st.header("👤 Akun Saya")
+    page_header(
+        "👤",
+        "Akun Saya",
+        subtitle="Lihat profil akun dan perbarui password Anda.",
+        eyebrow="Pengaturan",
+    )
     _show_flash()
 
-    _render_profile(account)
-    st.divider()
-    _render_change_password(account, auth_service)
+    with st.container(key="kxcard_account_profile"):
+        _render_profile(account)
+
+    with st.container(key="kxcard_account_password"):
+        _render_change_password(account, auth_service)

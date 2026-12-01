@@ -82,6 +82,8 @@ dokumentasi.
 manajemen-klinik/
 ├── main.py                  # Entry point Streamlit, navigasi, dan router halaman
 ├── config.py                # Konfigurasi aplikasi, auth, dan slot janji
+├── .streamlit/
+│   └── config.toml          # Tema Streamlit (warna, font, background)
 ├── auth/
 │   ├── security.py          # Hash password, verifikasi, validasi akun
 │   ├── service.py           # Login, registrasi, reset/ganti password, seed admin
@@ -109,7 +111,8 @@ manajemen-klinik/
 │   ├── patient_portal.py    # Dashboard, booking, janji, riwayat pasien
 │   ├── doctor_portal.py     # Dashboard, janji, pemeriksaan, riwayat dokter
 │   ├── account.py           # Akun Saya (semua role)
-│   └── accounts_admin.py    # Manajemen akun (admin)
+│   ├── accounts_admin.py    # Manajemen akun (admin)
+│   └── theme.py             # Tema CSS dan komponen HTML reusable
 ├── tests/
 │   ├── test_person.py
 │   ├── test_patient.py
