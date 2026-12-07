@@ -1,5 +1,4 @@
 import re
-import sqlite3
 
 from models import Patient, Doctor, Appointment
 from exceptions import (
@@ -9,7 +8,7 @@ from exceptions import (
     DoctorNotFoundError,
     DuplicateMedicalRecordError,
 )
-from .connection import get_connection
+from .connection import IntegrityError, get_connection
 
 
 # Query dasar untuk mengambil janji beserta objek pasien dan dokternya.
@@ -78,6 +77,7 @@ class ClinicRepository:
                 INSERT INTO patients
                     (no_rm, nama, alamat, no_telepon, tanggal_lahir, jenis_kelamin)
                 VALUES (?, ?, ?, ?, ?, ?)
+                RETURNING id
                 """,
                 (
                     patient.no_rm,
@@ -88,11 +88,11 @@ class ClinicRepository:
                     patient.jenis_kelamin,
                 ),
             )
+            patient.id = int(cursor.fetchone()[0])
             if conn is None:
                 koneksi.commit()
-            patient.id = int(cursor.lastrowid)
             return patient.id
-        except sqlite3.IntegrityError as exc:
+        except IntegrityError as exc:
             if "patients.no_rm" in str(exc).lower():
                 raise DuplicateMedicalRecordError(
                     f"Nomor rekam medis '{patient.no_rm}' sudah terdaftar."
@@ -203,7 +203,7 @@ class ClinicRepository:
                 raise PatientNotFoundError(
                     f"Pasien dengan ID {patient.id} tidak ditemukan."
                 )
-        except sqlite3.IntegrityError as exc:
+        except IntegrityError as exc:
             if "patients.no_rm" in str(exc).lower():
                 raise DuplicateMedicalRecordError(
                     f"Nomor rekam medis '{patient.no_rm}' sudah terdaftar."
@@ -249,6 +249,7 @@ class ClinicRepository:
                 """
                 INSERT INTO doctors (nama, alamat, no_telepon, spesialisasi, jadwal_praktik)
                 VALUES (?, ?, ?, ?, ?)
+                RETURNING id
                 """,
                 (
                     doctor.nama,
@@ -258,8 +259,8 @@ class ClinicRepository:
                     doctor.jadwal_praktik,
                 ),
             )
+            doctor.id = int(cursor.fetchone()[0])
             conn.commit()
-            doctor.id = int(cursor.lastrowid)
             return doctor.id
         finally:
             conn.close()
@@ -428,6 +429,7 @@ class ClinicRepository:
                     (patient_id, doctor_id, tanggal, waktu, keluhan,
                      diagnosis, tindakan, status)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                RETURNING id
                 """,
                 (
                     patient_id,
@@ -440,8 +442,8 @@ class ClinicRepository:
                     appointment.status,
                 ),
             )
+            appointment.id = int(cursor.fetchone()[0])
             conn.commit()
-            appointment.id = int(cursor.lastrowid)
             return appointment.id
         finally:
             conn.close()

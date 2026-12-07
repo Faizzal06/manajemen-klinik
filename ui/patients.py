@@ -4,6 +4,7 @@ import streamlit as st
 
 from database import ClinicRepository
 from models import Patient
+from ui.forms import tanggal_lahir_input
 from ui.theme import (
     empty_state,
     format_tanggal,
@@ -56,12 +57,7 @@ def _render_add_form(repo: ClinicRepository) -> None:
         jenis_kelamin = kolom_kanan.selectbox(
             "Jenis kelamin *", ["Laki-laki", "Perempuan"]
         )
-        tanggal_lahir = st.date_input(
-            "Tanggal lahir *",
-            value=None,
-            min_value=date(1900, 1, 1),
-            max_value=date.today(),
-        )
+        tanggal_lahir = tanggal_lahir_input("tambah_pasien")
         alamat = st.text_area("Alamat", height=80)
         submitted = st.form_submit_button(
             "Simpan Pasien", type="primary", width="stretch"
@@ -74,7 +70,7 @@ def _render_add_form(repo: ClinicRepository) -> None:
         st.error("Nama pasien wajib diisi.")
         return
     if tanggal_lahir is None:
-        st.error("Tanggal lahir wajib diisi.")
+        st.error("Tanggal lahir wajib diisi dengan tanggal yang valid.")
         return
 
     try:
@@ -134,11 +130,9 @@ def _render_edit_and_delete(
             ["Laki-laki", "Perempuan"],
             index=0 if pilihan.jenis_kelamin == "Laki-laki" else 1,
         )
-        tanggal_lahir = st.date_input(
-            "Tanggal lahir *",
-            value=_parse_tanggal(pilihan.tanggal_lahir),
-            min_value=date(1900, 1, 1),
-            max_value=date.today(),
+        tanggal_lahir = tanggal_lahir_input(
+            f"edit_pasien_{pilihan.id}",
+            _parse_tanggal(pilihan.tanggal_lahir),
         )
         alamat = st.text_area("Alamat", value=pilihan.alamat, height=80)
         submitted = st.form_submit_button(
@@ -149,7 +143,7 @@ def _render_edit_and_delete(
         if not nama.strip():
             st.error("Nama pasien wajib diisi.")
         elif tanggal_lahir is None:
-            st.error("Tanggal lahir wajib diisi.")
+            st.error("Tanggal lahir wajib diisi dengan tanggal yang valid.")
         else:
             try:
                 pasien = Patient(

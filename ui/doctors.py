@@ -1,8 +1,11 @@
+from datetime import time
+
 import streamlit as st
 
 from auth import AuthService
 from database import ClinicRepository
 from models import Doctor
+from ui.jadwal import HARI_PRAKTIK, opsi_jam
 from ui.theme import (
     doctor_cards,
     empty_state,
@@ -29,6 +32,69 @@ def _doctor_label(doctor: Doctor) -> str:
     return f"{doctor.nama} — {doctor.spesialisasi}"
 
 
+def _index_opsi(opsi: list[str], nilai: str, cadangan: str) -> int:
+    if nilai in opsi:
+        return opsi.index(nilai)
+    if cadangan in opsi:
+        return opsi.index(cadangan)
+    return 0
+
+
+def _jadwal_fields(
+    key_prefix: str,
+    hari_awal: set[str] | None = None,
+    jam_awal: tuple[time, time] | None = None,
+) -> tuple[list[str], str, str]:
+    """Dropdown hari dan jam praktik; mengembalikan pilihan pengguna."""
+    hari = st.multiselect(
+        "Hari praktik *",
+        options=list(HARI_PRAKTIK),
+        default=[
+            nama
+            for nama in HARI_PRAKTIK
+            if hari_awal and nama.lower() in hari_awal
+        ],
+        placeholder="Pilih hari praktik",
+        key=f"{key_prefix}_hari",
+    )
+
+    opsi = opsi_jam()
+    jam_mulai_awal = jam_awal[0].strftime("%H.%M") if jam_awal else "08.00"
+    jam_selesai_awal = jam_awal[1].strftime("%H.%M") if jam_awal else "12.00"
+    kolom_mulai, kolom_selesai = st.columns(2)
+    jam_mulai = kolom_mulai.selectbox(
+        "Jam mulai *",
+        opsi,
+        index=_index_opsi(opsi, jam_mulai_awal, "08.00"),
+        key=f"{key_prefix}_mulai",
+    )
+    jam_selesai = kolom_selesai.selectbox(
+        "Jam selesai *",
+        opsi,
+        index=_index_opsi(opsi, jam_selesai_awal, "12.00"),
+        key=f"{key_prefix}_selesai",
+    )
+    return hari, jam_mulai, jam_selesai
+
+
+def _susun_jadwal(hari: list[str], jam_mulai: str, jam_selesai: str) -> str:
+    """Menggabungkan pilihan dropdown menjadi teks jadwal praktik."""
+    hari_urut = [nama for nama in HARI_PRAKTIK if nama in hari]
+    return f"{', '.join(hari_urut)}, {jam_mulai} - {jam_selesai}"
+
+
+def _validasi_jadwal(
+    hari: list[str], jam_mulai: str, jam_selesai: str
+) -> bool:
+    if not hari:
+        st.error("Pilih minimal satu hari praktik.")
+        return False
+    if jam_selesai <= jam_mulai:
+        st.error("Jam selesai harus lebih besar dari jam mulai.")
+        return False
+    return True
+
+
 def _show_error(aksi: str, exc: Exception) -> None:
     st.error(f"Gagal {aksi}: {exc}")
 
@@ -42,16 +108,17 @@ def _render_add_form(repo: ClinicRepository) -> None:
         )
         no_telepon = kolom_kanan.text_input("No. Telepon")
         alamat = st.text_area("Alamat", height=80)
-        jadwal_praktik = st.text_input(
-            "Jadwal praktik *", placeholder="Senin - Jumat, 08.00 - 12.00"
-        )
+        hari_praktik, jam_mulai, jam_selesai = _jadwal_fields("tambah_dokter")
         submitted = st.form_submit_button(
             "Simpan Dokter", type="primary", width="stretch"
         )
 
     if not submitted:
         return
+    if not _validasi_jadwal(hari_praktik, jam_mulai, jam_selesai):
+        return
 
+    jadwal_praktik = _susun_jadwal(hari_praktik, jam_mulai, jam_selesai)
     try:
         dokter = Doctor(
             doctor_id=None,
@@ -103,14 +170,17 @@ def _render_edit_and_delete(
             "No. Telepon", value=pilihan.no_telepon
         )
         alamat = st.text_area("Alamat", value=pilihan.alamat, height=80)
-        jadwal_praktik = st.text_input(
-            "Jadwal praktik *", value=pilihan.jadwal_praktik
+        hari_praktik, jam_mulai, jam_selesai = _jadwal_fields(
+            f"edit_dokter_{pilihan.id}",
+            hari_awal=pilihan.hari_praktik,
+            jam_awal=pilihan.jam_praktik,
         )
         submitted = st.form_submit_button(
             "Simpan Perubahan", type="primary", width="stretch"
         )
 
-    if submitted:
+    if submitted and _validasi_jadwal(hari_praktik, jam_mulai, jam_selesai):
+        jadwal_praktik = _susun_jadwal(hari_praktik, jam_mulai, jam_selesai)
         try:
             dokter = Doctor(
                 doctor_id=pilihan.id,

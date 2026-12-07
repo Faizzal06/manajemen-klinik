@@ -1,16 +1,12 @@
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 
 import streamlit as st
 
-from config import (
-    BOOKING_DAYS_AHEAD,
-    CLINIC_CLOSE_HOUR,
-    CLINIC_OPEN_HOUR,
-    SLOT_INTERVAL_MINUTES,
-)
+from config import BOOKING_DAYS_AHEAD
 from database import ClinicRepository
 from exceptions import AppointmentConflictError
 from models import Appointment, Patient, PatientAccount
+from ui.jadwal import jadwal_praktik_hari, nama_hari, slot_waktu
 from ui.theme import (
     appointment_cards,
     empty_state,
@@ -97,25 +93,6 @@ def _timeline_item(appointment) -> dict:
     }
 
 
-def _slot_waktu(tanggal: date | None = None) -> list[str]:
-    """Membuat daftar slot waktu praktik dari konfigurasi klinik.
-
-    Jika ``tanggal`` adalah hari ini, slot yang sudah lewat tidak
-    ditampilkan agar pasien tidak membuat janji di masa lalu.
-    """
-    slot = []
-    saat_ini = datetime.combine(date.today(), time(CLINIC_OPEN_HOUR, 0))
-    batas = datetime.combine(date.today(), time(CLINIC_CLOSE_HOUR, 0))
-    while saat_ini < batas:
-        slot.append(saat_ini.strftime("%H:%M"))
-        saat_ini += timedelta(minutes=SLOT_INTERVAL_MINUTES)
-
-    if tanggal == date.today():
-        sekarang = datetime.now().strftime("%H:%M")
-        slot = [waktu for waktu in slot if waktu > sekarang]
-    return slot
-
-
 def _render_data_diri(patient: Patient) -> None:
     profile_card(
         patient.nama,
@@ -176,6 +153,18 @@ def _render_booking_tab(repo: ClinicRepository, patient: Patient | None) -> None
         key="patient_booking_date",
     )
 
+    jadwal_hari = jadwal_praktik_hari(dokter, tanggal)
+    if jadwal_hari is None:
+        st.warning(
+            f"{dokter.nama} tidak praktik pada hari {nama_hari(tanggal)}. "
+            f"Jadwal praktik: {dokter.jadwal_praktik}."
+        )
+        return
+    st.caption(
+        f"Jam praktik {nama_hari(tanggal)}: "
+        f"{jadwal_hari[0]:%H.%M} - {jadwal_hari[1]:%H.%M}"
+    )
+
     try:
         waktu_terisi = set(
             repo.get_booked_times(dokter.id, tanggal.isoformat()) or []
@@ -185,7 +174,9 @@ def _render_booking_tab(repo: ClinicRepository, patient: Patient | None) -> None
         waktu_terisi = set()
 
     slot_tersedia = [
-        slot for slot in _slot_waktu(tanggal) if slot not in waktu_terisi
+        slot
+        for slot in slot_waktu(dokter, tanggal)
+        if slot not in waktu_terisi
     ]
     if not slot_tersedia:
         st.warning(

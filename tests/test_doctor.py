@@ -3,6 +3,7 @@ import sys
 import tempfile
 import types
 import unittest
+from datetime import time
 from unittest.mock import patch
 
 try:
@@ -128,6 +129,25 @@ class TestDoctor(unittest.TestCase):
         self.assertTrue(dokter.cek_ketersediaan("Senin"))
         self.assertTrue(dokter.cek_ketersediaan("Rabu"))
         self.assertFalse(dokter.cek_ketersediaan("Kamis"))
+
+    def test_cek_ketersediaan_memperluas_rentang_hari(self):
+        dokter = buat_dokter()
+
+        self.assertTrue(dokter.cek_ketersediaan("Rabu"))
+        self.assertEqual(
+            dokter.hari_praktik,
+            {"senin", "selasa", "rabu", "kamis", "jumat"},
+        )
+
+    def test_jam_praktik_dibaca_dari_jadwal(self):
+        dokter = buat_dokter()
+
+        self.assertEqual(dokter.jam_praktik, (time(8, 0), time(12, 0)))
+
+    def test_jam_praktik_tidak_terbaca(self):
+        dokter = buat_dokter(jadwal_praktik="Senin - Jumat")
+
+        self.assertIsNone(dokter.jam_praktik)
 
 
 class TestDoctorRepository(unittest.TestCase):

@@ -1,7 +1,7 @@
 import streamlit as st
 
-from auth import AuthService, get_current_account, logout
-from database import AccountRepository, ClinicRepository, init_db
+from auth import AuthService, get_current_account, logout, sync_session_cookie
+from database import AccountRepository, ClinicRepository, database_mode, init_db
 from models import Account
 from ui import (
     render_account_page,
@@ -34,7 +34,7 @@ _MENU_ICONS = {
 }
 
 
-def render_sidebar(account: Account) -> str:
+def render_sidebar(account: Account, auth_service: AuthService) -> str:
     """Menampilkan identitas pengguna dan menu sesuai role."""
     sidebar_brand()
     sidebar_user(account.nama, account.get_role_label(), account.username)
@@ -50,10 +50,14 @@ def render_sidebar(account: Account) -> str:
 
     st.sidebar.divider()
     if st.sidebar.button("Keluar", width="stretch", icon=":material/logout:"):
-        logout()
+        logout(auth_service)
         st.rerun()
 
-    st.sidebar.caption("Versi demo • Data tersimpan lokal")
+    st.sidebar.caption(
+        "☁️ Database Turso online"
+        if database_mode() == "turso"
+        else "🗄️ Database SQLite lokal"
+    )
     return menu
 
 
@@ -106,7 +110,15 @@ def main() -> None:
     inject_theme()
 
     # Inisialisasi database saat aplikasi dijalankan
-    init_db()
+    try:
+        init_db()
+    except Exception as exc:
+        st.error(
+            "Database gagal disiapkan. Periksa TURSO_DATABASE_URL dan "
+            f"TURSO_AUTH_TOKEN pada secrets deployment.\n\n{exc}"
+        )
+        st.stop()
+
     repo = ClinicRepository()
     account_repo = AccountRepository()
     auth_service = AuthService(account_repo, repo)
@@ -115,11 +127,12 @@ def main() -> None:
     auth_service.ensure_default_admin()
 
     account = get_current_account(auth_service)
+    sync_session_cookie()
     if account is None:
         render_login_page(auth_service)
         st.stop()
 
-    menu = render_sidebar(account)
+    menu = render_sidebar(account, auth_service)
     render_page(menu, account, repo, auth_service)
     footer()
 

@@ -9,6 +9,10 @@ MIN_PASSWORD_LENGTH = 8
 PASSWORD_HASH_ITERATIONS = 260_000
 SESSION_KEY = "account_id"
 
+# --- Sesi login tersimpan (cookie) ---
+SESSION_COOKIE_NAME = "kx_session"
+SESSION_COOKIE_DAYS = 30
+
 # --- Janji Temu ---
 CLINIC_OPEN_HOUR = 8
 CLINIC_CLOSE_HOUR = 17

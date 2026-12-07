@@ -1,10 +1,22 @@
-from config import DEFAULT_ADMIN_PASSWORD, DEFAULT_ADMIN_USERNAME
+import secrets
+import time
+
+from config import (
+    DEFAULT_ADMIN_PASSWORD,
+    DEFAULT_ADMIN_USERNAME,
+    SESSION_COOKIE_DAYS,
+)
 from database import AccountRepository, ClinicRepository, get_connection
-from exceptions import AuthenticationError, UnauthorizedActionError
+from exceptions import (
+    AccountNotFoundError,
+    AuthenticationError,
+    UnauthorizedActionError,
+)
 from models import Account, Patient, PatientAccount
 
 from .security import (
     hash_password,
+    hash_session_token,
     validate_password,
     validate_username,
     verify_password,
@@ -58,6 +70,42 @@ class AuthService:
             )
 
         return account
+
+    # --- Sesi login tersimpan (cookie) ---
+    def create_session_token(self, account_id: int) -> str:
+        """Membuat token sesi login yang aman untuk disimpan di cookie."""
+        self._account_repo.get_by_id(account_id)
+        self._account_repo.delete_expired_login_sessions()
+
+        token = secrets.token_urlsafe(32)
+        expires_at = int(time.time()) + SESSION_COOKIE_DAYS * 24 * 60 * 60
+        self._account_repo.create_login_session(
+            account_id, hash_session_token(token), expires_at
+        )
+        return token
+
+    def get_account_by_session_token(self, token: str) -> Account | None:
+        """Mengembalikan akun aktif pemilik token, atau None jika tidak valid."""
+        if not isinstance(token, str) or not token:
+            return None
+
+        account_id = self._account_repo.get_account_id_by_session(
+            hash_session_token(token)
+        )
+        if account_id is None:
+            return None
+        try:
+            account = self._account_repo.get_by_id(account_id)
+        except AccountNotFoundError:
+            return None
+        return account if account.is_active else None
+
+    def delete_session_token(self, token: str) -> None:
+        """Mencabut token sesi login (dipakai saat logout)."""
+        if isinstance(token, str) and token:
+            self._account_repo.delete_login_session(
+                hash_session_token(token)
+            )
 
     def register_patient(
         self,
@@ -151,6 +199,8 @@ class AuthService:
         self._account_repo.update_password(
             account_id, hash_password(new_password)
         )
+        # Sesi tersimpan lama tidak boleh tetap berlaku setelah password ganti.
+        self._account_repo.delete_account_login_sessions(account_id)
 
     def reset_password(self, account_id: int, new_password: str) -> None:
         """Reset password oleh admin tanpa meminta password lama."""
@@ -159,6 +209,7 @@ class AuthService:
         self._account_repo.update_password(
             account_id, hash_password(new_password)
         )
+        self._account_repo.delete_account_login_sessions(account_id)
 
     def set_account_active(
         self,

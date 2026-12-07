@@ -64,6 +64,15 @@ def verify_password(password: str, stored_hash: str) -> bool:
     return hmac.compare_digest(hasil, hash_tersimpan)
 
 
+def hash_session_token(token: str) -> str:
+    """Membuat hash SHA-256 dari token sesi login.
+
+    Token asli hanya disimpan di cookie browser; database menyimpan
+    hash-nya sehingga token tidak dapat dipakai langsung bila database bocor.
+    """
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
 def validate_username(username: str) -> None:
     """Validasi username: 3-30 karakter, hanya huruf, angka, titik, dan underscore."""
     if not isinstance(username, str):

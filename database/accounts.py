@@ -1,4 +1,4 @@
-import sqlite3
+import time
 
 from models import (
     Account,
@@ -13,7 +13,7 @@ from exceptions import (
     PatientNotFoundError,
     UsernameAlreadyExistsError,
 )
-from .connection import get_connection
+from .connection import IntegrityError, get_connection
 
 # Query dasar akun beserta nama tampilan dari data pasien/dokter.
 _QUERY_AKUN = """
@@ -55,12 +55,14 @@ class AccountRepository:
                 """
                 INSERT INTO users (username, password_hash, role)
                 VALUES (?, ?, 'admin')
+                RETURNING id
                 """,
                 (username, password_hash),
             )
+            account_id = int(cursor.fetchone()[0])
             conn.commit()
-            return int(cursor.lastrowid)
-        except sqlite3.IntegrityError as exc:
+            return account_id
+        except IntegrityError as exc:
             pesan = str(exc).lower()
             if "users.username" in pesan:
                 raise UsernameAlreadyExistsError(
@@ -90,13 +92,15 @@ class AccountRepository:
                 """
                 INSERT INTO users (username, password_hash, role, patient_id)
                 VALUES (?, ?, 'pasien', ?)
+                RETURNING id
                 """,
                 (username, password_hash, patient_id),
             )
+            account_id = int(cursor.fetchone()[0])
             if conn is None:
                 koneksi.commit()
-            return int(cursor.lastrowid)
-        except sqlite3.IntegrityError as exc:
+            return account_id
+        except IntegrityError as exc:
             pesan = str(exc).lower()
             if "users.username" in pesan:
                 raise UsernameAlreadyExistsError(
@@ -125,12 +129,14 @@ class AccountRepository:
                 """
                 INSERT INTO users (username, password_hash, role, doctor_id)
                 VALUES (?, ?, 'dokter', ?)
+                RETURNING id
                 """,
                 (username, password_hash, doctor_id),
             )
+            account_id = int(cursor.fetchone()[0])
             conn.commit()
-            return int(cursor.lastrowid)
-        except sqlite3.IntegrityError as exc:
+            return account_id
+        except IntegrityError as exc:
             pesan = str(exc).lower()
             if "users.username" in pesan:
                 raise UsernameAlreadyExistsError(
@@ -259,8 +265,86 @@ class AccountRepository:
         finally:
             conn.close()
 
+    # ==========================================
+    # SESI LOGIN TERSIMPAN (COOKIE)
+    # ==========================================
+    def create_login_session(
+        self, account_id: int, token_hash: str, expires_at: int
+    ) -> None:
+        """Menyimpan token sesi login (sudah di-hash) untuk cookie."""
+        conn = self._connect()
+        try:
+            conn.execute(
+                """
+                INSERT INTO auth_sessions (token_hash, account_id, expires_at)
+                VALUES (?, ?, ?)
+                """,
+                (token_hash, account_id, int(expires_at)),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def get_account_id_by_session(
+        self, token_hash: str, now: int | None = None
+    ) -> int | None:
+        """Mengambil ID akun dari token sesi yang masih berlaku."""
+        batas = int(time.time()) if now is None else int(now)
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                """
+                SELECT account_id FROM auth_sessions
+                WHERE token_hash = ? AND expires_at > ?
+                """,
+                (token_hash, batas),
+            ).fetchone()
+            return int(row["account_id"]) if row is not None else None
+        finally:
+            conn.close()
+
+    def delete_login_session(self, token_hash: str) -> None:
+        """Menghapus satu token sesi (dipakai saat logout)."""
+        conn = self._connect()
+        try:
+            conn.execute(
+                "DELETE FROM auth_sessions WHERE token_hash = ?",
+                (token_hash,),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def delete_expired_login_sessions(self, now: int | None = None) -> None:
+        """Membersihkan token sesi yang sudah kedaluwarsa."""
+        batas = int(time.time()) if now is None else int(now)
+        conn = self._connect()
+        try:
+            conn.execute(
+                "DELETE FROM auth_sessions WHERE expires_at <= ?",
+                (batas,),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def delete_account_login_sessions(self, account_id: int) -> None:
+        """Mencabut semua token sesi milik satu akun.
+
+        Dipakai setelah password diubah agar sesi lama tidak tetap aktif.
+        """
+        conn = self._connect()
+        try:
+            conn.execute(
+                "DELETE FROM auth_sessions WHERE account_id = ?",
+                (account_id,),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
     def _row_to_account(self, row) -> Account:
-        """Mapping sqlite3.Row ke AdminAccount / DoctorAccount / PatientAccount."""
+        """Mapping baris hasil query ke AdminAccount / DoctorAccount / PatientAccount."""
         role = row["role"]
         nama = row["nama"] or row["username"]
 

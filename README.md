@@ -17,16 +17,20 @@ dokumentasi.
 | Fitur | Keterangan |
 |---|---|
 | Login & logout | Autentikasi dengan username dan password; password disimpan sebagai hash PBKDF2-HMAC-SHA256 dengan salt acak. |
+| Sesi login tersimpan | Login tetap aktif setelah refresh atau browser ditutup (cookie 30 hari) sampai pengguna logout. Token disimpan sebagai hash di database. |
 | Registrasi pasien mandiri | Pasien membuat akun sendiri; nomor rekam medis (`RM-0001`, `RM-0002`, ...) dibuat otomatis dan terhubung ke akun. |
 | Dashboard per role | Ringkasan klinik untuk admin, jadwal hari ini untuk dokter, serta ringkasan dan pintasan booking untuk pasien. |
 | Manajemen pasien | Admin dapat menambah, melihat, mencari, mengubah, dan menghapus data pasien. |
-| Manajemen dokter | Admin mengelola data dokter, spesialisasi, jadwal praktik, dan membuat akun login dokter. |
+| Manajemen dokter | Admin mengelola data dokter, spesialisasi, jadwal praktik (dropdown hari dan jam), dan membuat akun login dokter. |
+| Pendaftaran pasien | Tanggal lahir dipilih melalui dropdown tanggal/bulan/tahun sehingga seluruh tahun dapat dipilih. |
 | Janji pemeriksaan | Admin melihat/membuat/membatalkan seluruh janji; pasien membuat dan membatalkan janji miliknya; dokter melihat dan membatalkan janji miliknya. |
 | Pemeriksaan | Dokter atau admin mencatat diagnosis dan tindakan; status janji berubah menjadi `Selesai`. |
 | Riwayat kunjungan | Admin melihat seluruh riwayat; dokter melihat riwayat pasien yang ditanganinya; pasien melihat riwayatnya sendiri. |
 | Manajemen akun | Admin melihat daftar akun, reset password, serta mengaktifkan/menonaktifkan akun. |
 | Akun saya | Semua role dapat melihat profil singkat dan mengganti password sendiri. |
 | Pencegahan bentrok | Slot waktu yang sudah terisi tidak ditampilkan; sistem tetap memvalidasi bentrok saat janji disimpan. |
+| Slot mengikuti jadwal dokter | Pilihan slot waktu pada pembuatan janji hanya muncul pada hari dan jam praktik dokter yang dipilih. |
+| Database online | Otomatis memakai Turso (libSQL) bila `TURSO_DATABASE_URL` dan `TURSO_AUTH_TOKEN` tersedia, sehingga data tetap ada saat deploy di Streamlit Cloud. Tanpa konfigurasi tersebut, aplikasi memakai SQLite lokal. |
 
 ### Hak akses per role
 
@@ -69,10 +73,12 @@ dokumentasi.
 - **Python 3.10+** (menggunakan type hint modern seperti `int | None`).
 - **Streamlit** untuk antarmuka web dan pengelolaan sesi login melalui
   `st.session_state`.
-- **SQLite** untuk basis data lokal.
+- **SQLite** untuk basis data lokal saat pengembangan.
+- **Turso (libSQL)** untuk basis data online saat aplikasi di-deploy, dengan
+  fallback otomatis ke SQLite lokal bila kredensial tidak tersedia.
 - **`unittest`** untuk pengujian unit dan integrasi antarmuka.
 - **`hashlib` + `secrets`** untuk PBKDF2-HMAC-SHA256 dengan salt acak.
-- **`requirements.txt`** hanya berisi `streamlit`.
+- **`requirements.txt`** berisi `streamlit` dan `libsql`.
 
 ---
 
@@ -83,11 +89,13 @@ manajemen-klinik/
 ├── main.py                  # Entry point Streamlit, navigasi, dan router halaman
 ├── config.py                # Konfigurasi aplikasi, auth, dan slot janji
 ├── .streamlit/
-│   └── config.toml          # Tema Streamlit (warna, font, background)
+│   ├── config.toml          # Tema Streamlit (warna, font, background)
+│   └── secrets.toml.example # Contoh kredensial Turso
 ├── auth/
 │   ├── security.py          # Hash password, verifikasi, validasi akun
 │   ├── service.py           # Login, registrasi, reset/ganti password, seed admin
-│   └── session.py           # Sesi login Streamlit
+│   ├── cookies.py           # Baca/tulis token sesi pada cookie browser
+│   └── session.py           # Sesi login Streamlit + pemulihan dari cookie
 ├── models/
 │   ├── person.py            # Person (abstract)
 │   ├── patient.py           # Patient(Person)
@@ -95,10 +103,10 @@ manajemen-klinik/
 │   ├── appointment.py       # Appointment
 │   └── account.py           # Account (abstract) + Admin/Doctor/PatientAccount
 ├── database/
-│   ├── connection.py        # Koneksi SQLite + foreign key
+│   ├── connection.py        # Koneksi SQLite lokal atau Turso (libSQL)
 │   ├── schema.py            # Pembuatan tabel
 │   ├── operations.py        # ClinicRepository (pasien, dokter, janji)
-│   └── accounts.py          # AccountRepository (tabel users)
+│   └── accounts.py          # AccountRepository (tabel users + sesi)
 ├── exceptions/
 │   └── clinic_exceptions.py # Custom exception
 ├── ui/
@@ -112,6 +120,8 @@ manajemen-klinik/
 │   ├── doctor_portal.py     # Dashboard, janji, pemeriksaan, riwayat dokter
 │   ├── account.py           # Akun Saya (semua role)
 │   ├── accounts_admin.py    # Manajemen akun (admin)
+│   ├── forms.py             # Widget form reusable (tanggal lahir)
+│   ├── jadwal.py            # Helper jadwal praktik dokter dan slot janji
 │   └── theme.py             # Tema CSS dan komponen HTML reusable
 ├── tests/
 │   ├── test_person.py
@@ -121,12 +131,15 @@ manajemen-klinik/
 │   ├── test_account.py
 │   ├── test_auth.py
 │   ├── test_repository.py
+│   ├── test_jadwal.py
+│   ├── test_session.py
+│   ├── test_connection.py  # Koneksi SQLite/Turso, Row, error constraint
 │   └── test_ui.py           # Smoke test integrasi Streamlit (AppTest)
 ├── docs/
 │   ├── Brief.md             # Brief proposal tugas besar
 │   └── UML.md               # Class, ER, exception, dan activity diagram
 ├── data/
-│   └── clinic.db            # Dibuat otomatis, tidak di-commit
+│   └── clinic.db            # Dibuat otomatis untuk mode SQLite lokal
 ├── requirements.txt
 ├── .gitignore
 └── README.md
@@ -167,9 +180,10 @@ streamlit run main.py
 
 Saat pertama kali dijalankan, aplikasi otomatis:
 
-1. Membuat folder `data/` dan database `data/clinic.db`.
-2. Membuat tabel `patients`, `doctors`, `appointments`, dan `users`.
-3. Membuat akun admin default:
+1. Membuat tabel `patients`, `doctors`, `appointments`, `users`, dan
+   `auth_sessions` (di Turso bila kredensial tersedia, atau di
+   `data/clinic.db` untuk mode lokal).
+2. Membuat akun admin default:
 
 ```text
 Username: admin
@@ -188,6 +202,52 @@ streamlit run main.py --server.address 0.0.0.0
 Lalu buka `http://<IP-komputer-server>:8501` dari ponsel atau komputer
 lain yang berada di jaringan Wi-Fi yang sama. Streamlit bukan aplikasi
 Android native; aplikasi diakses melalui browser.
+
+### 4.5 Database online Turso untuk Streamlit Cloud
+
+Streamlit Cloud tidak menyimpan file SQLite secara permanen. Agar data
+pasien, dokter, dan janji tetap ada setelah aplikasi restart, gunakan
+database Turso (libSQL).
+
+1. Buat database dan token melalui Turso CLI:
+
+```bash
+turso db create manajemen-klinik
+turso db show manajemen-klinik --url
+turso db tokens create manajemen-klinik
+```
+
+2. Tambahkan secrets pada Streamlit Cloud
+   (**App settings → Secrets**):
+
+```toml
+TURSO_DATABASE_URL = "libsql://nama-database-organisasi.turso.io"
+TURSO_AUTH_TOKEN = "token-dari-turso"
+```
+
+3. Deploy aplikasi dengan entry point `main.py`. Tabel dan akun admin
+   default dibuat otomatis pada koneksi pertama.
+
+Untuk pengembangan lokal dengan Turso, salin
+`.streamlit/secrets.toml.example` menjadi `.streamlit/secrets.toml`
+lalu isi nilainya, atau set variabel lingkungan dengan nama yang sama:
+
+```powershell
+$env:TURSO_DATABASE_URL = "libsql://..."
+$env:TURSO_AUTH_TOKEN = "..."
+```
+
+Tanpa kredensial Turso, aplikasi otomatis memakai `data/clinic.db`.
+File `.streamlit/secrets.toml` sudah masuk `.gitignore` sehingga token
+tidak ikut ter-commit. Indikator backend aktif tampil di bagian bawah
+sidebar (**Database Turso online** atau **Database SQLite lokal**).
+
+> Turso membutuhkan paket `libsql`. Streamlit Cloud (Linux) memiliki
+> wheel untuk Python 3.10–3.14. Di Windows, wheel Python 3.14 belum
+> tersedia, sehingga `requirements.txt` melewati paket ini pada
+> kombinasi tersebut dan aplikasi otomatis memakai SQLite lokal.
+> Untuk terhubung langsung ke Turso dari Windows, gunakan Python 3.12
+> atau 3.13.
 
 ---
 
@@ -208,6 +268,9 @@ Cakupan pengujian:
 | `test_account.py` | Inheritance dan polymorphism akun, menu, serta hak akses. |
 | `test_auth.py` | Hash password, login, akun nonaktif, registrasi, ganti/reset password, proteksi admin. |
 | `test_repository.py` | CRUD pasien/dokter/janji, pencarian, `no_rm` unik, slot terisi, statistik. |
+| `test_jadwal.py` | Slot janji mengikuti hari/jam praktik dokter dan jam operasional klinik. |
+| `test_session.py` | Token sesi cookie: hash tersimpan, kedaluwarsa, logout, akun nonaktif. |
+| `test_connection.py` | Pemilihan backend SQLite/Turso, akses baris per nama kolom, dan error constraint. |
 | `test_ui.py` | Integrasi halaman login, navigasi admin, registrasi pasien, dan login pasien. |
 
 Pengujian memakai database sementara sehingga tidak mengganggu
@@ -223,6 +286,7 @@ Pengujian memakai database sementara sehingga tidak mengganggu
 | `doctors` | `id`, `nama`, `alamat`, `no_telepon`, `spesialisasi`, `jadwal_praktik` |
 | `appointments` | `id`, `patient_id`, `doctor_id`, `tanggal`, `waktu`, `keluhan`, `diagnosis`, `tindakan`, `status` |
 | `users` | `id`, `username` (unik, NOCASE), `password_hash`, `role`, `patient_id`, `doctor_id`, `is_active`, `created_at` |
+| `auth_sessions` | `token_hash` (primary key), `account_id`, `expires_at`, `created_at` |
 
 Relasi utama:
 

@@ -10,6 +10,7 @@ from .session import (
     is_authenticated,
     logout,
     set_current_account,
+    sync_session_cookie,
 )
 
 __all__ = [
@@ -19,6 +20,7 @@ __all__ = [
     "is_authenticated",
     "logout",
     "set_current_account",
+    "sync_session_cookie",
     "validate_password",
     "validate_username",
     "verify_password",

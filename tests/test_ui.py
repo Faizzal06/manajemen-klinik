@@ -1,7 +1,6 @@
 import os
 import tempfile
 import unittest
-from datetime import date
 
 try:
     from streamlit.testing.v1 import AppTest
@@ -110,9 +109,21 @@ class TestAplikasiStreamlit(unittest.TestCase):
         ).set_value("081234567890")
         next(
             widget
-            for widget in self.app.date_input
-            if widget.label == "Tanggal lahir *"
-        ).set_value(date(2000, 1, 1))
+            for widget in self.app.selectbox
+            if widget.key == "daftar_pasien_tanggal"
+        ).set_value(1)
+        next(
+            widget
+            for widget in self.app.selectbox
+            if widget.key == "daftar_pasien_bulan"
+        ).set_value(1)
+        pilihan_tahun = next(
+            widget
+            for widget in self.app.selectbox
+            if widget.key == "daftar_pasien_tahun"
+        )
+        self.assertIn("1900", pilihan_tahun.options)
+        pilihan_tahun.set_value(2000)
 
         next(
             button for button in self.app.button if button.label == "Daftar"

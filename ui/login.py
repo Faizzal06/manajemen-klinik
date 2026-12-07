@@ -1,9 +1,8 @@
-from datetime import date
-
 import streamlit as st
 
 from auth import AuthService, set_current_account
 from exceptions import AuthenticationError, ClinicError
+from ui.forms import tanggal_lahir_input
 
 _FLASH_KEY = "login_flash"
 
@@ -42,7 +41,7 @@ def _render_login_tab(auth_service: AuthService) -> None:
     except ClinicError as exc:
         st.error(f"Login gagal: {exc}")
     else:
-        set_current_account(account)
+        set_current_account(account, auth_service)
         st.rerun()
 
 
@@ -66,12 +65,7 @@ def _render_register_tab(auth_service: AuthService) -> None:
         jenis_kelamin = kolom_jk.selectbox(
             "Jenis kelamin *", ["Laki-laki", "Perempuan"]
         )
-        tanggal_lahir = st.date_input(
-            "Tanggal lahir *",
-            value=None,
-            min_value=date(1900, 1, 1),
-            max_value=date.today(),
-        )
+        tanggal_lahir = tanggal_lahir_input("daftar_pasien")
         alamat = st.text_area("Alamat", height=80)
         submitted = st.form_submit_button(
             "Daftar", type="primary", width="stretch"
@@ -87,7 +81,7 @@ def _render_register_tab(auth_service: AuthService) -> None:
         st.error("Konfirmasi password tidak cocok.")
         return
     if tanggal_lahir is None:
-        st.error("Tanggal lahir wajib diisi.")
+        st.error("Tanggal lahir wajib diisi dengan tanggal yang valid.")
         return
 
     try:
