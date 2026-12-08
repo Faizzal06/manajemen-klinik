@@ -1,7 +1,13 @@
 import streamlit as st
 
 from auth import AuthService, get_current_account, logout, sync_session_cookie
-from database import AccountRepository, ClinicRepository, database_mode, init_db
+from database import (
+    AccountRepository,
+    ClinicRepository,
+    database_mode,
+    database_target,
+    init_db,
+)
 from models import Account
 from ui import (
     render_account_page,
@@ -32,6 +38,20 @@ _MENU_ICONS = {
     "Manajemen Akun": ":material/key:",
     "Akun Saya": ":material/person:",
 }
+
+
+@st.cache_resource(show_spinner=False)
+def _siapkan_database(target: str) -> None:
+    """Membuat tabel dan admin default sekali per database per proses.
+
+    Sebelumnya DDL dijalankan pada setiap rerun Streamlit. Pada Turso,
+    setiap pernyataan DDL adalah perjalanan jaringan (dan penulisan),
+    sehingga halaman terasa berat. ``target`` menjadi kunci cache agar
+    inisialisasi hanya berjalan sekali, tetapi tetap diulang bila lokasi
+    database berganti (misalnya saat pengujian).
+    """
+    init_db()
+    AuthService(AccountRepository(), ClinicRepository()).ensure_default_admin()
 
 
 def render_sidebar(account: Account, auth_service: AuthService) -> str:
@@ -105,13 +125,13 @@ def main() -> None:
         page_title="Sistem Manajemen Klinik",
         page_icon="🏥",
         layout="wide",
-        initial_sidebar_state="expanded",
+        initial_sidebar_state="auto",
     )
     inject_theme()
 
-    # Inisialisasi database saat aplikasi dijalankan
+    # Inisialisasi database saat aplikasi dijalankan (di-cache per proses).
     try:
-        init_db()
+        _siapkan_database(database_target())
     except Exception as exc:
         st.error(
             "Database gagal disiapkan. Periksa TURSO_DATABASE_URL dan "
@@ -122,9 +142,6 @@ def main() -> None:
     repo = ClinicRepository()
     account_repo = AccountRepository()
     auth_service = AuthService(account_repo, repo)
-
-    # Buat akun admin default saat aplikasi pertama kali dijalankan.
-    auth_service.ensure_default_admin()
 
     account = get_current_account(auth_service)
     sync_session_cookie()

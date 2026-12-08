@@ -31,6 +31,8 @@ dokumentasi.
 | Pencegahan bentrok | Slot waktu yang sudah terisi tidak ditampilkan; sistem tetap memvalidasi bentrok saat janji disimpan. |
 | Slot mengikuti jadwal dokter | Pilihan slot waktu pada pembuatan janji hanya muncul pada hari dan jam praktik dokter yang dipilih. |
 | Database online | Otomatis memakai Turso (libSQL) bila `TURSO_DATABASE_URL` dan `TURSO_AUTH_TOKEN` tersedia, sehingga data tetap ada saat deploy di Streamlit Cloud. Tanpa konfigurasi tersebut, aplikasi memakai SQLite lokal. |
+| Performa database | Inisialisasi tabel hanya sekali per proses, statistik dashboard digabung dalam satu query, daftar janji dibatasi rentang tanggal, dan tabel `appointments` diberi indeks agar tetap ringan di Turso. |
+| Sidebar mobile | Di layar kecil sidebar otomatis tertutup dan tombol **Menu** melayang di kiri atas untuk membukanya kembali. |
 
 ### Hak akses per role
 
@@ -248,6 +250,27 @@ sidebar (**Database Turso online** atau **Database SQLite lokal**).
 > kombinasi tersebut dan aplikasi otomatis memakai SQLite lokal.
 > Untuk terhubung langsung ke Turso dari Windows, gunakan Python 3.12
 > atau 3.13.
+
+### 4.6 Optimasi performa dan tampilan mobile
+
+Setiap query ke Turso adalah perjalanan jaringan, sehingga aplikasi
+dioptimalkan agar tidak mengirim query berulang pada setiap interaksi:
+
+- Pembuatan tabel dan akun admin default dijalankan sekali per proses
+  dengan `st.cache_resource`, bukan pada setiap rerun Streamlit.
+- Statistik dashboard diambil dalam satu query; grafik dan daftar janji
+  hanya memuat janji sejak hari ini, bukan seluruh riwayat.
+- Tabel `appointments` memiliki indeks `(doctor_id, tanggal)`,
+  `(patient_id, tanggal)`, dan `(tanggal, status)` agar pencarian slot
+  serta riwayat tidak memindai seluruh tabel.
+- Halaman dokter memfilter status di SQL, dan riwayat pasien memakai
+  data yang sudah dimuat sehingga tidak menambah query.
+- Nomor rekam medis berikutnya dihitung dengan `MAX()` di database,
+  bukan dengan memindahkan seluruh nomor ke aplikasi.
+
+Di ponsel, sidebar dimulai dalam keadaan tertutup. Tombol **Menu**
+berbentuk pil di kiri atas membuka sidebar, dan tombol panah di dalam
+sidebar menutupnya kembali.
 
 ---
 

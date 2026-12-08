@@ -1,5 +1,3 @@
-import re
-
 from models import Patient, Doctor, Appointment
 from exceptions import (
     AppointmentConflictError,
@@ -157,21 +155,26 @@ class ClinicRepository:
             conn.close()
 
     def next_no_rm(self, conn=None) -> str:
-        """Membuat nomor rekam medis berikutnya dengan format RM-0001."""
+        """Membuat nomor rekam medis berikutnya dengan format RM-0001.
+
+        Perhitungan dilakukan di database (satu baris hasil) agar tidak
+        perlu memindahkan seluruh nomor rekam medis ke aplikasi.
+        """
         koneksi = conn if conn is not None else self._connect()
         try:
-            rows = koneksi.execute("SELECT no_rm FROM patients").fetchall()
+            row = koneksi.execute(
+                """
+                SELECT COALESCE(MAX(CAST(SUBSTR(no_rm, 4) AS INTEGER)), 0)
+                    AS nomor_tertinggi
+                FROM patients
+                WHERE no_rm LIKE 'RM-%'
+                """
+            ).fetchone()
         finally:
             if conn is None:
                 koneksi.close()
 
-        nomor_tertinggi = 0
-        for row in rows:
-            cocok = re.fullmatch(
-                r"RM-(\d+)", row["no_rm"] or "", re.IGNORECASE
-            )
-            if cocok:
-                nomor_tertinggi = max(nomor_tertinggi, int(cocok.group(1)))
+        nomor_tertinggi = int(row["nomor_tertinggi"] or 0)
         return f"RM-{nomor_tertinggi + 1:04d}"
 
     def update_patient(self, patient: Patient) -> None:
@@ -452,6 +455,17 @@ class ClinicRepository:
         """Mengambil seluruh janji, diurutkan berdasarkan tanggal dan waktu."""
         return self._fetch_appointments()
 
+    def get_appointments_since(self, tanggal: str) -> list[Appointment]:
+        """Mengambil janji tidak dibatalkan sejak ``tanggal`` (ISO).
+
+        Dipakai dashboard agar tidak perlu memuat seluruh riwayat janji
+        yang terus bertambah.
+        """
+        return self._fetch_appointments(
+            "a.tanggal >= ? AND COALESCE(a.status, 'Terjadwal') <> 'Dibatalkan'",
+            (tanggal,),
+        )
+
     def get_appointment_by_id(self, appointment_id: int) -> Appointment:
         """Mengambil satu janji; raise AppointmentNotFoundError jika tidak ada."""
         appointments = self._fetch_appointments("a.id = ?", (appointment_id,))
@@ -465,9 +479,20 @@ class ClinicRepository:
         """Mengambil janji milik pasien tertentu."""
         return self._fetch_appointments("a.patient_id = ?", (patient_id,))
 
-    def get_appointments_by_doctor(self, doctor_id: int) -> list[Appointment]:
-        """Mengambil janji milik dokter tertentu."""
-        return self._fetch_appointments("a.doctor_id = ?", (doctor_id,))
+    def get_appointments_by_doctor(
+        self, doctor_id: int, status: str | None = None
+    ) -> list[Appointment]:
+        """Mengambil janji milik dokter, opsional disaring berdasarkan status.
+
+        Pemfilteran status di SQL menghindari pengiriman seluruh riwayat
+        dokter ketika halaman hanya membutuhkan satu status.
+        """
+        where = "a.doctor_id = ?"
+        params: list = [doctor_id]
+        if status:
+            where += " AND COALESCE(a.status, 'Terjadwal') = ?"
+            params.append(status)
+        return self._fetch_appointments(where, tuple(params))
 
     def get_booked_times(self, doctor_id: int, tanggal: str) -> list[str]:
         """Mengambil slot waktu terisi pada dokter dan tanggal tertentu.
@@ -549,6 +574,34 @@ class ClinicRepository:
     # ==========================================
     # STATISTIK DASHBOARD (Anggota 1)
     # ==========================================
+    def get_dashboard_counts(self) -> dict[str, int]:
+        """Statistik ringkas dashboard dalam satu query.
+
+        Sebelumnya dashboard menjalankan tiga query COUNT terpisah. Satu
+        query dengan subselect memangkas jumlah perjalanan ke database
+        remote (Turso).
+        """
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                """
+                SELECT
+                    (SELECT COUNT(*) FROM patients) AS total_pasien,
+                    (SELECT COUNT(*) FROM doctors) AS total_dokter,
+                    (
+                        SELECT COUNT(*) FROM appointments
+                        WHERE COALESCE(status, 'Terjadwal') = 'Terjadwal'
+                    ) AS janji_aktif
+                """
+            ).fetchone()
+            return {
+                "patients": int(row["total_pasien"]),
+                "doctors": int(row["total_dokter"]),
+                "active_appointments": int(row["janji_aktif"]),
+            }
+        finally:
+            conn.close()
+
     def count_patients(self) -> int:
         """Hitung total pasien untuk dashboard admin."""
         conn = self._connect()

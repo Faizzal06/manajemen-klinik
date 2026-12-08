@@ -68,6 +68,15 @@ def init_db(db_path: str | None = None) -> None:
             FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE CASCADE,
             FOREIGN KEY (doctor_id) REFERENCES doctors(id) ON DELETE CASCADE
         );
+
+        CREATE INDEX IF NOT EXISTS idx_appointments_doctor_date
+            ON appointments(doctor_id, tanggal);
+
+        CREATE INDEX IF NOT EXISTS idx_appointments_patient_date
+            ON appointments(patient_id, tanggal);
+
+        CREATE INDEX IF NOT EXISTS idx_appointments_date_status
+            ON appointments(tanggal, status);
         """
     )
 

@@ -60,13 +60,17 @@ def render_dashboard(repo: ClinicRepository) -> None:
     )
 
     try:
-        total_pasien = repo.count_patients()
-        total_dokter = repo.count_doctors()
-        janji_aktif = repo.count_active_appointments()
-        appointments = repo.get_all_appointments() or []
+        counts = repo.get_dashboard_counts()
+        appointments = repo.get_appointments_since(
+            date.today().isoformat()
+        ) or []
     except Exception as exc:
         st.error(f"Gagal memuat ringkasan dashboard: {exc}")
         return
+
+    total_pasien = counts["patients"]
+    total_dokter = counts["doctors"]
+    janji_aktif = counts["active_appointments"]
 
     hari_ini = date.today().isoformat()
     janji_hari_ini = sorted(

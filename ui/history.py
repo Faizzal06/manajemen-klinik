@@ -143,12 +143,17 @@ def render_history_page(repo: ClinicRepository) -> None:
             pasien = next(
                 (item for item in patients if item.id == patient_id), None
             )
-            try:
-                riwayat = repo.get_patient_history(patient_id) or []
-            except Exception as exc:
-                st.error(f"Gagal memuat riwayat pasien: {exc}")
-                return
-            riwayat = sorted(riwayat, key=_urutan_terbaru, reverse=True)
+            # Seluruh janji sudah dimuat; saring di memori agar tidak
+            # menambah satu query lagi ke database remote.
+            riwayat = sorted(
+                [
+                    appointment
+                    for appointment in riwayat_selesai
+                    if appointment.patient.id == patient_id
+                ],
+                key=_urutan_terbaru,
+                reverse=True,
+            )
 
             if pasien is not None and riwayat:
                 terakhir = riwayat[0]

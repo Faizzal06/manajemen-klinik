@@ -252,6 +252,19 @@ def database_mode() -> str:
     return "turso" if turso_config() is not None else "sqlite"
 
 
+def database_target() -> str:
+    """Identitas database aktif, dipakai sebagai kunci cache inisialisasi.
+
+    Nilai ini stabil selama konfigurasi tidak berubah sehingga pekerjaan
+    berat (membuat tabel + akun admin) cukup dijalankan sekali per proses,
+    bukan pada setiap interaksi pengguna.
+    """
+    konfigurasi = turso_config()
+    if konfigurasi is not None:
+        return f"turso:{konfigurasi[0]}"
+    return f"sqlite:{os.path.abspath(DB_PATH)}"
+
+
 def _koneksi_sqlite(db_path: str) -> Connection:
     directory = os.path.dirname(db_path)
     if directory:

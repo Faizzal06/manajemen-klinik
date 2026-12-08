@@ -203,9 +203,55 @@ body,
   backdrop-filter: blur(8px);
 }
 
-#MainMenu, footer, [data-testid="stToolbar"], [data-testid="stDecoration"] {
+#MainMenu, footer, [data-testid="stDecoration"] {
   visibility: hidden;
   height: 0;
+}
+
+/* Toolbar jangan disembunyikan: tombol buka sidebar berada di dalamnya.
+   Jangan diubah menjadi position: fixed. Toolbar Streamlit berukuran
+   100% lebar dan tinggi, sehingga saat fixed ia menutupi seluruh layar
+   dan semua elemen di luar sidebar tidak bisa diklik. */
+[data-testid="stToolbar"] {
+  padding: 0;
+  background: transparent;
+}
+
+[data-testid="stExpandSidebarButton"],
+[data-testid="stSidebarCollapsedControl"] button {
+  display: inline-flex !important;
+  align-items: center;
+  gap: .35rem;
+  padding: .5rem .8rem !important;
+  border-radius: 999px !important;
+  border: 0 !important;
+  background: linear-gradient(135deg, #0f766e, #14b8a6) !important;
+  color: #ffffff !important;
+  line-height: 1;
+  box-shadow: 0 10px 24px rgba(8, 47, 46, .3);
+}
+
+[data-testid="stExpandSidebarButton"] svg,
+[data-testid="stSidebarCollapsedControl"] button svg {
+  color: #ffffff !important;
+}
+
+[data-testid="stExpandSidebarButton"]::after,
+[data-testid="stSidebarCollapsedControl"] button::after {
+  content: "Menu";
+  font-size: .8rem;
+  font-weight: 800;
+  letter-spacing: .02em;
+}
+
+[data-testid="stSidebarCollapseButton"] button {
+  color: #d9f7f0 !important;
+  background: rgba(255, 255, 255, .1) !important;
+  border-radius: 10px !important;
+}
+
+[data-testid="stSidebarCollapseButton"] svg {
+  color: #d9f7f0 !important;
 }
 
 .block-container, [data-testid="stMainBlockContainer"] {
@@ -1082,17 +1128,6 @@ body,
   color: #a9ddd3;
 }
 
-.kx-brand-note {
-  margin-top: 1.5rem;
-  padding-top: .9rem;
-  border-top: 1px solid rgba(255, 255, 255, .16);
-  display: flex;
-  flex-wrap: wrap;
-  gap: .4rem .9rem;
-  font-size: .7rem;
-  color: #a9ddd3;
-}
-
 [class*="st-key-kxlogin_card"] {
   background: #ffffff;
   border: 1px solid var(--kx-line);
@@ -1263,6 +1298,37 @@ hr {
   border-top: 1px dashed var(--kx-line);
   color: #8aa6a1;
   font-size: .72rem;
+}
+
+/* ---------- Penyesuaian layar kecil (mobile) ---------- */
+@media (max-width: 640px) {
+  [data-testid="stExpandSidebarButton"],
+  [data-testid="stSidebarCollapsedControl"] button {
+    padding: .55rem .9rem !important;
+  }
+
+  [data-testid="stSidebar"] {
+    width: min(88vw, 340px) !important;
+  }
+
+  [data-testid="stSidebar"] [data-testid="stSidebarContent"] {
+    padding: .7rem .8rem 1.2rem;
+  }
+
+  .block-container,
+  [data-testid="stMainBlockContainer"] {
+    padding-top: 3.6rem;
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  .kx-appt {
+    gap: .65rem;
+  }
+
+  .kx-kpi-grid {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  }
 }
 </style>
 """
@@ -1586,8 +1652,7 @@ def mini_bars(labels: list[str], values: list[int]) -> None:
 def footer() -> None:
     """Menampilkan footer aplikasi."""
     st.markdown(
-        '<div class="kx-footer"><span>Sistem Manajemen Klinik</span>'
-        "<span>Streamlit • SQLite • PBKDF2-SHA256</span></div>",
+        '<div class="kx-footer"><span>Sistem Manajemen Klinik</span></div>',
         unsafe_allow_html=True,
     )
 

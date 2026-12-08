@@ -109,19 +109,15 @@ def _render_data_diri(patient: Patient) -> None:
     )
 
 
-def _render_booking_tab(repo: ClinicRepository, patient: Patient | None) -> None:
+def _render_booking_tab(
+    repo: ClinicRepository, patient: Patient | None, doctors: list
+) -> None:
     if patient is None:
         empty_state(
             "alert",
             "Data pasien belum tersedia",
             "Janji belum dapat dibuat karena profil pasien gagal dimuat.",
         )
-        return
-
-    try:
-        doctors = repo.get_all_doctors() or []
-    except Exception as exc:
-        _show_error("memuat daftar dokter", exc)
         return
 
     if not doctors:
@@ -305,9 +301,10 @@ def render_patient_dashboard(
     ]
 
     try:
-        jumlah_dokter = len(repo.get_all_doctors() or [])
+        doctors = repo.get_all_doctors() or []
     except Exception:
-        jumlah_dokter = 0
+        doctors = []
+    jumlah_dokter = len(doctors)
 
     kpi_cards(
         [
@@ -349,7 +346,7 @@ def render_patient_dashboard(
                 "Buat Janji Temu",
                 "Pilih dokter, tanggal, dan slot yang tersedia",
             )
-            _render_booking_tab(repo, patient)
+            _render_booking_tab(repo, patient, doctors)
 
     with tab_janji:
         with st.container(key="kxcard_patient_appts"):

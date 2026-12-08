@@ -42,12 +42,19 @@ def _parse_tanggal(value: str) -> date | None:
         return None
 
 
-def _render_add_form(repo: ClinicRepository) -> None:
-    try:
-        no_rm = repo.next_no_rm()
-    except Exception as exc:
-        _show_error("menyiapkan nomor rekam medis", exc)
-        return
+def _nomor_rekam_berikutnya(patients: list[Patient]) -> str:
+    """Menghitung nomor RM berikutnya dari daftar yang sudah dimuat."""
+    tertinggi = 0
+    for pasien in patients:
+        try:
+            tertinggi = max(tertinggi, int(pasien.no_rm[3:]))
+        except (TypeError, ValueError):
+            continue
+    return f"RM-{tertinggi + 1:04d}"
+
+
+def _render_add_form(repo: ClinicRepository, patients: list[Patient]) -> None:
+    no_rm = _nomor_rekam_berikutnya(patients)
 
     with st.form("form_tambah_pasien", clear_on_submit=True):
         st.text_input("No. Rekam Medis", value=no_rm, disabled=True)
@@ -292,12 +299,17 @@ def render_patients_page(repo: ClinicRepository) -> None:
                 "Cari nama atau No. RM",
                 key="patient_search",
                 placeholder="Contoh: Siti atau RM-0001",
-            )
-            try:
-                hasil = repo.get_all_patients(keyword) or []
-            except Exception as exc:
-                _show_error("mencari pasien", exc)
-                return
+            ).strip()
+            if keyword:
+                try:
+                    hasil = repo.get_all_patients(keyword) or []
+                except Exception as exc:
+                    _show_error("mencari pasien", exc)
+                    return
+            else:
+                # Daftar lengkap sudah dimuat di atas; hindari query ulang
+                # ke database untuk kata kunci kosong.
+                hasil = patients
 
             _render_patient_table(patients, hasil)
 
@@ -306,7 +318,7 @@ def render_patients_page(repo: ClinicRepository) -> None:
             "Tambah Pasien",
             "Nomor rekam medis dibuat otomatis oleh sistem",
         )
-        _render_add_form(repo)
+        _render_add_form(repo, patients)
 
     with tab_edit:
         if not patients:

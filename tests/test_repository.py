@@ -177,6 +177,84 @@ class TestClinicRepository(unittest.TestCase):
         self.repo.cancel_appointment(janji.id)
         self.assertEqual(self.repo.count_active_appointments(), 0)
 
+    def test_statistik_dashboard_satu_query(self):
+        pasien = buat_pasien()
+        self.repo.add_patient(pasien)
+        dokter = buat_dokter()
+        self.repo.add_doctor(dokter)
+        self.repo.create_appointment(
+            Appointment(
+                appointment_id=None,
+                patient=pasien,
+                doctor=dokter,
+                tanggal="2030-01-07",
+                waktu="09:00",
+            )
+        )
+
+        jumlah = self.repo.get_dashboard_counts()
+
+        self.assertEqual(
+            jumlah,
+            {"patients": 1, "doctors": 1, "active_appointments": 1},
+        )
+
+    def test_appointments_since_melewati_batal_dan_tanggal_lampau(self):
+        pasien = buat_pasien()
+        self.repo.add_patient(pasien)
+        dokter = buat_dokter()
+        self.repo.add_doctor(dokter)
+        for tanggal, waktu in (
+            ("2020-01-01", "08:00"),
+            ("2030-01-07", "09:00"),
+            ("2030-01-08", "10:00"),
+        ):
+            self.repo.create_appointment(
+                Appointment(
+                    appointment_id=None,
+                    patient=pasien,
+                    doctor=dokter,
+                    tanggal=tanggal,
+                    waktu=waktu,
+                )
+            )
+
+        daftar = self.repo.get_appointments_since("2030-01-01")
+
+        self.assertEqual(
+            [janji.tanggal for janji in daftar],
+            ["2030-01-07", "2030-01-08"],
+        )
+
+    def test_appointments_by_doctor_disaring_status(self):
+        pasien = buat_pasien()
+        self.repo.add_patient(pasien)
+        dokter = buat_dokter()
+        self.repo.add_doctor(dokter)
+        terjadwal = Appointment(
+            appointment_id=None,
+            patient=pasien,
+            doctor=dokter,
+            tanggal="2030-01-07",
+            waktu="09:00",
+        )
+        selesai = Appointment(
+            appointment_id=None,
+            patient=pasien,
+            doctor=dokter,
+            tanggal="2030-01-08",
+            waktu="10:00",
+        )
+        self.repo.create_appointment(terjadwal)
+        self.repo.create_appointment(selesai)
+        self.repo.update_examination(selesai.id, "Flu", "Istirahat")
+
+        hasil = self.repo.get_appointments_by_doctor(
+            dokter.id, status="Selesai"
+        )
+
+        self.assertEqual([janji.id for janji in hasil], [selesai.id])
+
 
 if __name__ == "__main__":
     unittest.main()

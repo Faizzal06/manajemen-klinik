@@ -29,9 +29,13 @@ def _set_flash(message: str) -> None:
     st.session_state[_FLASH_KEY] = message
 
 
-def _load_appointments(repo: ClinicRepository, doctor_id: int) -> list:
+def _load_appointments(
+    repo: ClinicRepository, doctor_id: int, status: str | None = None
+) -> list:
     try:
-        return repo.get_appointments_by_doctor(doctor_id) or []
+        return (
+            repo.get_appointments_by_doctor(doctor_id, status=status) or []
+        )
     except Exception as exc:
         st.error(f"Gagal memuat janji dokter: {exc}")
         return []
@@ -361,12 +365,10 @@ def render_doctor_history_page(
         eyebrow="Portal Dokter",
     )
 
-    appointments = _load_appointments(repo, account.doctor_id)
-    riwayat_selesai = [
-        appointment
-        for appointment in appointments
-        if appointment.status == "Selesai"
-    ]
+    appointments = _load_appointments(
+        repo, account.doctor_id, status="Selesai"
+    )
+    riwayat_selesai = appointments
 
     pasien_unik: dict[int, object] = {}
     for appointment in riwayat_selesai:
@@ -467,19 +469,17 @@ def render_examination_page(
     _show_flash()
 
     try:
-        appointments = repo.get_appointments_by_doctor(account.doctor_id) or []
+        appointments = (
+            repo.get_appointments_by_doctor(
+                account.doctor_id, status="Terjadwal"
+            )
+            or []
+        )
     except Exception as exc:
         st.error(f"Gagal memuat janji dokter: {exc}")
         return
 
-    terjadwal = sorted(
-        [
-            appointment
-            for appointment in appointments
-            if appointment.status == "Terjadwal"
-        ],
-        key=_sort_key,
-    )
+    terjadwal = sorted(appointments, key=_sort_key)
     if not terjadwal:
         empty_state(
             "check-circle",

@@ -141,12 +141,6 @@ def _render_brand_panel() -> None:
             ),
             unsafe_allow_html=True,
         )
-        st.markdown(
-            '<div class="kx-brand-note"><span>🔒 Password PBKDF2-SHA256</span>'
-            "<span>🗄️ Basis data lokal SQLite</span>"
-            "<span>⚡ Streamlit</span></div>",
-            unsafe_allow_html=True,
-        )
 
 
 def _feature(icon: str, judul: str, teks: str) -> str:
